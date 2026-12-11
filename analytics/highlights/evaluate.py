@@ -15,6 +15,11 @@ clip hay antes y después del gol. Por clip: duración y si está en el rango de
 hasta 45). Por partido: recall de goles, precisión de clips, clips que describen un gol que no existe, clips
 en rango. ``ref_clips`` del GT (cortes de referencia dados a mano, p.ej. el gol de Messi 1:45:56-1:46:46):
 diferencia de inicio y fin del clip que los cubre.
+
+Ocasiones sin gol (``chances`` del GT, p.ej. los tiros anotados a mano): el mismo recorrido por etapas que los
+goles (candidato, puesto de reglas, VLM, clip) y, por clip, qué contiene según la anotación: gol, ocasión, otro
+evento anotado (``other_events``: falta, córner...) o nada. Si la anotación solo cubre un tramo
+(``annotated_range_s``, p.ej. una parte), los clips con el ancla fuera de él no se puntúan: ahí no hay verdad.
 """
 
 from __future__ import annotations
@@ -45,32 +50,50 @@ def in_range(duration_s: float, is_goal: bool, cfg: HighlightsConfig) -> bool:
     return cfg.clip_min_s - 0.5 <= duration_s <= hi + 0.5
 
 
+def _trace(item: dict, cands: list[dict], clips: list[dict], judged_ids: set[str], tolerance_s: float) -> dict:
+    """Recorrido de un instante de la referencia (gol u ocasión) por las etapas: candidato, VLM y clip."""
+    t = item["t_s"]
+    hit = next(((rank, c) for rank, c in enumerate(cands, 1)
+                if abs(c["anchor_s"] - t) <= tolerance_s or _covers(c["start_s"], c["end_s"], t)), None)
+    clip = next((c for c in clips if _covers(c["start_s"], c["end_s"], t)), None)
+    return {
+        "note": item.get("note", ""), "t_s": t,
+        "candidate": hit[1]["id"] if hit else None,
+        "rule_rank": hit[0] if hit else None,
+        "judged": bool(hit and hit[1]["id"] in judged_ids),
+        "vlm_rank": hit[1].get("vlm_rank") if hit else None,
+        "clip": clip["id"] if clip else None,
+        "clip_label": clip["label"] if clip else None,
+        "clip_goal_source": clip.get("goal_source") if clip else None,
+        "anchor_delta_s": round(clip["anchor_s"] - t, 1) if clip else None,
+        "start_before_goal_s": round(t - clip["start_s"], 1) if clip else None,
+        "end_after_goal_s": round(clip["end_s"] - t, 1) if clip else None,
+    }
+
+
+def _recall(rows: list[dict], key: str) -> Optional[float]:
+    return sum(1 for r in rows if r[key]) / len(rows) if rows else None
+
+
 def evaluate_match(report: dict, goals: list[dict], tolerance_s: float, judged_ids: set[str],
-                   cfg: HighlightsConfig = HighlightsConfig(), ref_clips: Optional[list[dict]] = None) -> dict:
-    cands = report["candidates"]                       # ya ordenados por puntuación de reglas
+                   cfg: HighlightsConfig = HighlightsConfig(), ref_clips: Optional[list[dict]] = None,
+                   chances: Optional[list[dict]] = None, other_events: Optional[list[dict]] = None,
+                   annotated_range_s: Optional[list[float]] = None) -> dict:
+    cands = report["candidates"]                       # ya ordenados por puntuación de reglas (puesto global)
     clips = report["highlights"]
-    per_goal = []
-    for g in goals:
-        t = g["t_s"]
-        hit = next(((rank, c) for rank, c in enumerate(cands, 1)
-                    if abs(c["anchor_s"] - t) <= tolerance_s or _covers(c["start_s"], c["end_s"], t)), None)
-        clip = next((c for c in clips if _covers(c["start_s"], c["end_s"], t)), None)
-        per_goal.append({
-            "note": g.get("note", ""), "t_s": t,
-            "candidate": hit[1]["id"] if hit else None,
-            "rule_rank": hit[0] if hit else None,
-            "judged": bool(hit and hit[1]["id"] in judged_ids),
-            "vlm_rank": hit[1].get("vlm_rank") if hit else None,
-            "clip": clip["id"] if clip else None,
-            "clip_label": clip["label"] if clip else None,
-            "clip_goal_source": clip.get("goal_source") if clip else None,
-            "anchor_delta_s": round(clip["anchor_s"] - t, 1) if clip else None,
-            "start_before_goal_s": round(t - clip["start_s"], 1) if clip else None,
-            "end_after_goal_s": round(clip["end_s"] - t, 1) if clip else None,
-        })
+    n_outside = 0
+    if annotated_range_s:                              # fuera del tramo anotado no hay verdad: no se puntúa
+        lo, hi = annotated_range_s
+        inside_range = [c for c in clips if lo <= c["anchor_s"] <= hi]
+        n_outside, clips = len(clips) - len(inside_range), inside_range
+    chances, other_events = chances or [], other_events or []
+    per_goal = [_trace(g, cands, clips, judged_ids, tolerance_s) for g in goals]
+    per_chance = [_trace(ch, cands, clips, judged_ids, tolerance_s) for ch in chances]
     clip_rows = []
     for c in clips:
         inside = [g for g in goals if _covers(c["start_s"], c["end_s"], g["t_s"])]
+        has_chance = any(_covers(c["start_s"], c["end_s"], ch["t_s"]) for ch in chances)
+        other = sorted({e["label"] for e in other_events if _covers(c["start_s"], c["end_s"], e["t_s"])})
         says_goal = claims_goal(c.get("description") or "")
         clip_rows.append({
             "id": c["id"], "start_s": c["start_s"], "end_s": c["end_s"], "label": c["label"],
@@ -78,6 +101,8 @@ def evaluate_match(report: dict, goals: list[dict], tolerance_s: float, judged_i
             "goal_source": c.get("goal_source"), "goal_fusion": c.get("goal_fusion"),
             "title": c["title"], "has_goal": bool(inside), "says_goal": says_goal,
             "hallucinated_goal": says_goal and not inside,
+            "has_chance": has_chance, "other": other,
+            "content": "gol" if inside else "ocasión" if has_chance else "otro" if other else "nada",
         })
     refs = []
     for r in ref_clips or []:
@@ -105,7 +130,11 @@ def evaluate_match(report: dict, goals: list[dict], tolerance_s: float, judged_i
         "n_in_range": sum(1 for r in clip_rows if r["in_range"]),
         "median_duration_s": statistics.median(durations) if durations else None,
         "min_end_after_goal_s": min((p["end_after_goal_s"] for p in per_goal if p["end_after_goal_s"] is not None), default=None),
-        "per_goal": per_goal, "clips": clip_rows, "ref_clips": refs,
+        "n_chances": len(chances), "n_clips_outside_range": n_outside,
+        "chance_cand_recall": _recall(per_chance, "candidate"), "chance_judged_recall": _recall(per_chance, "judged"),
+        "chance_clip_recall": _recall(per_chance, "clip"),
+        "clip_content": {k: sum(1 for r in clip_rows if r["content"] == k) for k in ("gol", "ocasión", "otro", "nada")},
+        "per_goal": per_goal, "per_chance": per_chance, "clips": clip_rows, "ref_clips": refs,
         "vlm": report.get("vlm"),
     }
 
@@ -144,7 +173,13 @@ def print_match(name: str, m: dict) -> None:
     print(f"    etiquetados 'gol' bien {m['goal_labelled']}/{m['n_goals']} | etiqueta gol falsa {m['false_goal_labels']} | "
           f"descripción de gol inexistente {m['hallucinated_goals']} | en rango {m['n_in_range']}/{m['n_clips']} | "
           f"duración mediana {m['median_duration_s'] if m['median_duration_s'] is not None else '-'} s")
-    for p in m["per_goal"]:
+    if m["n_chances"] or m["n_clips_outside_range"]:
+        cc = m["clip_content"]
+        outside = f" ({m['n_clips_outside_range']} clips fuera del tramo anotado, sin puntuar)" if m["n_clips_outside_range"] else ""
+        print(f"    ocasiones sin gol {m['n_chances']}: candidatos {_fmt(m['chance_cand_recall'])} | vistas por el VLM "
+              f"{_fmt(m['chance_judged_recall'])} | en clip {_fmt(m['chance_clip_recall'])} || clips con gol {cc['gol']}, "
+              f"con ocasión {cc['ocasión']}, con otro evento anotado {cc['otro']}, sin nada anotado {cc['nada']}{outside}")
+    for p in m["per_goal"] + m["per_chance"]:
         cand = f"{p['candidate']} (puesto reglas {p['rule_rank']}, VLM {'sí' if p['judged'] else 'NO'})" if p["candidate"] else "SIN candidato"
         if p["clip"]:
             clip = (f"{p['clip']} [{p['clip_label']}/{p['clip_goal_source']}] ancla {p['anchor_delta_s']:+.0f} s, "
@@ -153,7 +188,8 @@ def print_match(name: str, m: dict) -> None:
             clip = "SIN clip"
         print(f"      {hms(p['t_s'])} {p['note']:<18} {cand:<44} {clip}")
     for r in m["clips"]:
-        mark = "gol" if r["has_goal"] else ("FALSO" if r["says_goal"] else "-")
+        mark = ("gol" if r["has_goal"] else "FALSO" if r["says_goal"] else "ocasión" if r["has_chance"]
+                else ",".join(r["other"]) or "-")
         fus = f" fusión={r['goal_fusion']:.2f}" if r.get("goal_fusion") is not None else ""
         rng = "" if r["in_range"] else " FUERA DE RANGO"
         print(f"      clip {r['id']} {hms(r['start_s'])}-{hms(r['end_s'])} {r['duration_s']:5.1f} s [{r['label']}/{r.get('goal_source')}]{fus} {mark:<5} {r['title']}{rng}")
@@ -193,11 +229,14 @@ def main() -> None:
         if args.rerun:
             from .__main__ import _backend_inputs
 
+            inputs = _backend_inputs(spec["backend_match"], spec.get("part", "full"), args.storage_dir)
+            if not inputs.telemetry.exists():          # partido sin análisis completo en esta máquina
+                print(f"\n=== {key}: sin análisis del pipeline ({inputs.telemetry}); se omite")
+                continue
             work = Path(tempfile.mkdtemp(prefix=f"hl_eval_{key}_"))
             for name in ("signals.npz", "vlm_cache.json", "scoreboard.json", "vjepa_cache.json"):
                 if (src / name).exists():
                     shutil.copy2(src / name, work / name)
-            inputs = _backend_inputs(spec["backend_match"], spec.get("part", "full"), args.storage_dir)
             report = generate_highlights(inputs, work, cfg, use_vlm=not args.no_vlm, use_vjepa=not args.no_vjepa, cut=False)
             judged = _judged_ids(work)
             for name in ("vlm_cache.json", "scoreboard.json", "vjepa_cache.json"):      # las cachés de los modelos se conservan
@@ -205,10 +244,15 @@ def main() -> None:
                     shutil.copy2(work / name, src / name)
             shutil.rmtree(work, ignore_errors=True)
         else:
+            if not (src / HIGHLIGHTS_JSON).exists():    # p.ej. un partido nuevo de la referencia aún sin highlights
+                print(f"\n=== {key}: no hay {src / HIGHLIGHTS_JSON}; se omite")
+                continue
             with open(src / HIGHLIGHTS_JSON) as f:
                 report = json.load(f)
             judged = _judged_ids(src)
-        results[key] = evaluate_match(report, spec["goals"], tol, judged, cfg, spec.get("ref_clips"))
+        results[key] = evaluate_match(report, spec["goals"], tol, judged, cfg, spec.get("ref_clips"),
+                                      chances=spec.get("chances"), other_events=spec.get("other_events"),
+                                      annotated_range_s=spec.get("annotated_range_s"))
         print_match(f"{key} - {spec['name']}", results[key])
 
     tot = [m for m in results.values() if m["n_goals"]]
@@ -220,6 +264,14 @@ def main() -> None:
               f"clips con gol {sum(round(m['clip_precision'] * m['n_clips']) for m in tot if m['clip_precision'] is not None)}"
               f"/{sum(m['n_clips'] for m in tot)}, etiquetados gol {sum(m['goal_labelled'] for m in tot)}/{n}, "
               f"etiquetas de gol falsas {sum(m['false_goal_labels'] for m in tot)}")
+    with_chances = [m for m in results.values() if m["n_chances"]]
+    if with_chances:
+        n = sum(m["n_chances"] for m in with_chances)
+        content = {k: sum(m["clip_content"][k] for m in with_chances) for k in ("gol", "ocasión", "otro", "nada")}
+        print("=== OCASIONES SIN GOL (partidos con tiros anotados): "
+              f"en clip {sum(round(m['chance_clip_recall'] * m['n_chances']) for m in with_chances)}/{n}, "
+              f"candidatos {sum(round(m['chance_cand_recall'] * m['n_chances']) for m in with_chances)}/{n}; "
+              f"clips del tramo anotado: {content}")
     if results:
         n_clips = sum(m["n_clips"] for m in results.values())
         durations = [r["duration_s"] for m in results.values() for r in m["clips"]]

@@ -17,7 +17,8 @@ retransmisión entran en el resumen. Tres piezas:
 2. **Resumidor** (`SoccerHighSummarizer`, 3,1 M parámetros): proyección 1408→256, codificación posicional sinusoidal,
    dos capas de transformer (8 cabezas) y cabeza anchor-free (DSNet-AF) que da, por fotograma, la confianza de estar en
    el resumen y los desplazamientos al inicio y al fin del tramo. Pesos publicados `Baseline_VideoMAEv2-Giant.ckpt`,
-   extraídos a `models/soccerhigh/soccerhigh_baseline_giant.pt` sin ejecutar su pickle (Lightning + omegaconf).
+   extraídos a `models/soccerhigh/soccerhigh_baseline_giant.pt` sin ejecutar su pickle (Lightning + omegaconf); en una
+   máquina sin ese fichero, `scripts/soccerhigh_extract_weights.py` lo rehace desde el `.ckpt` del repo de GitHub.
 3. **Inferencia**: ventanas de 60 s sin solape; cada fotograma con confianza > 0,5 propone `[i − d_ini, i + d_fin]`; NMS sin
    solape por confianza. `select_to_length` es la selección "@T" del paper (los mejores tramos hasta la duración del
    resumen real).
@@ -107,7 +108,10 @@ Lectura: con los pesos publicados SoccerHigh es sobre todo un **detector de gole
 Clásico puntúa 0,8-0,9 a todos los goles sin leer el marcador), razonablemente transferible a juveniles con rótulo
 (2/3 goles del Mallorca) y mudo en partidos sin gol. Como está entrenado con resúmenes de 2-6 min de ligas
 profesionales, su umbral de "entra en el resumen" es alto: para ocasiones hay que usar la curva (ya es rasgo de reglas y
-red de seguridad del VLM) y no los tramos. De paso se arregló un fallo que esta integración destapó: con ~30 candidatos
+red de seguridad del VLM) y no los tramos. Confirmado el 2026-11-29 en un sénior amateur de cámara única sin rótulo
+(Vandalia–Colomera, §7.14 de la comparativa): 0 tramos en el partido (máximo 0,25) y, en la 2.ª parte anotada, curva
+casi plana (p99 0,03) que ordena las jugadas algo mejor que el azar (AUC 0,82) pero con 2 de sus 10 primeros picos
+sobre una jugada. De paso se arregló un fallo que esta integración destapó: con ~30 candidatos
 juzgados el ranking relativo del VLM se cortaba a 900 tokens y quedaba vacío (`rank_candidates` ahora escala el límite y
 rescata las filas completas).
 

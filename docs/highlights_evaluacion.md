@@ -2,6 +2,11 @@
 
 Medido el 2026-10-16 en la rama `feat/highlights`. Referencia: `ground_truth/highlights_goals.json`.
 
+Desde el 2026-11-29 la referencia admite, por partido, `chances` (ocasiones sin gol: mismo recorrido por etapas que los
+goles), `other_events` (para decir qué hay en un clip sin gol ni ocasión) y `annotated_range_s` (los clips con el ancla
+fuera del tramo anotado no se puntúan). Primer partido con ellos: `vandalia` (2.ª parte, 4 goles y 6 ocasiones; §7.14
+de la comparativa). Sin VLM ni análisis completo en esta máquina, ahí solo se han medido las señales de candidatos.
+
 ```bash
 # Lo ya generado
 docker exec -w /app Sports-Classification python -m analytics.highlights.evaluate
@@ -214,5 +219,7 @@ anterior). Tests: `tests/test_highlights_{scoreboard,vjepa}.py` (sin pytest en e
 - Validar la regla sin marcador en partidos nuevos (SoccerNet-v2 con el marcador como verdad): los umbrales
   están fijados con 3 partidos. Hace falta el análisis completo por partido (horas) o reutilizar las cachés de
   tracking de los 7 EFL (`720p.tracks.jsonl`, `720p.possession.jsonl`), que no tienen rótulo y tienen 13 goles.
-- Cámara única sin rótulo ni audio útil: ahí solo queda el saque de centro por geometría; sin medir.
+- Cámara única sin rótulo ni audio útil: ahí solo queda el saque de centro por geometría; sin medir. En Vandalia
+  (cámara única sin rótulo, con audio) T-DEED no da ni tiros ni goles ni saques de centro y SoccerHigh calla: 6 de las
+  10 jugadas no generan ninguna ancla (§7.14).
 - Criterio de aceptación para integrar en `main` y decisión sobre la dependencia de Ollama (main no tiene VLM).

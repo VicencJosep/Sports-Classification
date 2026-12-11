@@ -1,5 +1,5 @@
 {
-  "_comment": "Goles de referencia para evaluar analytics/highlights (segundos de VÍDEO). Clásico: tiempos leídos del marcador de la retransmisión (±5 s). Mallorca: los dos primeros los dio el usuario; el tercero (1:34:42, marcador 1-1 -> 1-2) lo halló el lector de marcador y se comprobó en el vídeo. tolerance_s: un gol cuenta como cubierto por un candidato si su ancla está a menos de esa distancia o si cae dentro de la jugada. dir: la salida que ve el frontend (backend/storage/outputs/<match>/<part>/highlights). ref_clips: cortes de referencia dados por el usuario (inicio/fin en segundos de vídeo) para medir la política de duración.",
+  "_comment": "Goles de referencia para evaluar analytics/highlights (segundos de VÍDEO). Clásico: tiempos leídos del marcador de la retransmisión (±5 s). Mallorca: los dos primeros los dio el usuario; el tercero (1:34:42, marcador 1-1 -> 1-2) lo halló el lector de marcador y se comprobó en el vídeo. tolerance_s: un gol cuenta como cubierto por un candidato si su ancla está a menos de esa distancia o si cae dentro de la jugada. dir: la salida que ve el frontend (backend/storage/outputs/<match>/<part>/highlights). ref_clips: cortes de referencia dados por el usuario (inicio/fin en segundos de vídeo) para medir la política de duración. chances: ocasiones sin gol (mismo recorrido por etapas que los goles). other_events: otros eventos anotados, para saber qué hay en un clip sin gol ni ocasión. annotated_range_s: tramo con verdad (los clips con el ancla fuera no se puntúan).",
   "tolerance_s": 15.0,
   "matches": {
     "clasico": {
@@ -42,6 +42,43 @@
       "part": "full",
       "dir": "backend/storage/outputs/6565edb583a4a434/full/highlights",
       "goals": []
+    },
+    "vandalia": {
+      "name": "Vandalia CF 5-1 Colomera (1ª Andaluza sénior, cámara única; solo 2ª parte anotada)",
+      "backend_match": "3905c2d4ba0500a8",
+      "part": "full",
+      "dir": "backend/storage/outputs/3905c2d4ba0500a8/full/highlights",
+      "source": "anotación del usuario en la herramienta de revisión (2026-11-28/29): ground_truth/vandalia_colomera_2a_parte.csv, 554 marcas. chances = sus 'shot' que no acaban en gol (suposición: toda ocasión con tiro entra en el resumen; el usuario no marcó cuáles elegiría).",
+      "annotated_range_s": [2762.1, 5486.1],
+      "goals": [
+        {"t_s": 4589.5, "note": "2T gol 1"},
+        {"t_s": 4989.8, "note": "2T gol 2 (sin tiro)"},
+        {"t_s": 5311.6, "note": "2T gol 3"},
+        {"t_s": 5456.1, "note": "2T gol 4 (final)"}
+      ],
+      "chances": [
+        {"t_s": 3290.9, "note": "tiro sin gol"},
+        {"t_s": 3312.7, "note": "tiro sin gol"},
+        {"t_s": 3604.5, "note": "tiro sin gol"},
+        {"t_s": 3740.3, "note": "tiro sin gol"},
+        {"t_s": 4174.7, "note": "tiro sin gol"},
+        {"t_s": 4517.2, "note": "tiro sin gol"}
+      ],
+      "other_events": [
+        {"t_s": 2942.3, "label": "foul"},
+        {"t_s": 3012.7, "label": "foul"},
+        {"t_s": 3420.6, "label": "foul"},
+        {"t_s": 3535.9, "label": "foul"},
+        {"t_s": 3557.7, "label": "foul"},
+        {"t_s": 3831.5, "label": "foul"},
+        {"t_s": 4033.6, "label": "corner"},
+        {"t_s": 4298.6, "label": "foul"},
+        {"t_s": 4355.6, "label": "free_kick"},
+        {"t_s": 4457.2, "label": "foul"},
+        {"t_s": 4785.0, "label": "foul"},
+        {"t_s": 4895.5, "label": "foul"},
+        {"t_s": 5197.5, "label": "corner"}
+      ]
     }
   }
 }

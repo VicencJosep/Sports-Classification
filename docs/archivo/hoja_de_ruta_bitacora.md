@@ -121,3 +121,23 @@
   images) y se borraron `infer_mp4.py`, `eval_captions.py`, `eval_classification_head.py` y las constantes
   `SOCCER_MASTER_*` de `config.py`. Criterio: traza en ejecución del detector (abre `backbone.pt`, las 5 cabezas y
   `google/siglip2-large-patch16-512`; nada más). Quedan 5 GB en `Soccer_Master/`.
+- **2026-11-29** (diagnóstico de highlights y spotters en un partido amateur anotado, pedido por el usuario). El
+  usuario trajo Vandalia CF 5-1 Colomera (1.ª Andaluza sénior, backend `3905c2d4ba0500a8`, 1080p a 29,97 fps, cámara
+  única baja y sin marcador) con la 2.ª parte anotada en la herramienta de revisión: 554 marcas, 13 tiros con 4 goles
+  (`ground_truth/vandalia_colomera_2a_parte.csv`). Entra como validación: ya se ha mirado. (1) Referencia de highlights:
+  clave `vandalia` de `highlights_goals.json` con 4 goles y 6 ocasiones (los tiros sin gol; suposición: entran todos) y
+  campos nuevos `chances`, `other_events` y `annotated_range_s`, que `analytics/highlights/evaluate.py` ya entiende
+  (recorrido por etapas de las ocasiones y contenido de cada clip; test `tests/test_highlights_evaluate.py`). (2) Los
+  pesos del resumidor de SoccerHigh no estaban en esta máquina: `scripts/soccerhigh_extract_weights.py` los saca del
+  `.ckpt` del repo de GitHub sin ejecutar su pickle; con los rasgos de HF del Clásico dan exactamente P 0,384 / R 0,171 /
+  F1 0,236, lo documentado. (3) Medido (§7.14 de la comparativa): SoccerHigh, 0 tramos en el partido (máximo 0,25);
+  6 de las 10 jugadas sin ningún candidato de highlights; T-DEED de producción ve los toques (pase 72, cabezazo 62 de AP)
+  pero no los tiros (AP 5,5, 0 tiros y 0 goles emitidos, 0 de 3 saques de centro); `SNB_pano1`, el único que ve tiros
+  (5/13 emitidos), pero los ordena mal; AdaSpot por debajo de T-DEED, y AdaBN le sube 5-8 puntos; el remuestreo a 25 fps
+  no cambia nada (prueba pendiente desde octubre). Scripts nuevos: `scripts/evaluate_soccerhigh_points.py` y
+  `scripts/benchmark/highlight_signals_by_play.py`. (4) Infraestructura de esta máquina (RTX 4060 Ti): el pipeline
+  completo funciona (prueba de 2 min), pero el seguimiento va a ~4,5× tiempo real (unas 5 h por parte), la homografía
+  calibró el 3,6 % de los fotogramas y Ollama no tiene `qwen3.5:9b-q8_0`, así que la cascada completa de highlights no
+  se pudo medir. El `adaspot_scores.py` de esta rama no tiene `--adapt-bn` (está en `exp/adaspot-new-roi`); se corrió
+  desde una copia en `output/vandalia/adabn_overlay/`. Ficheros de trabajo en `output/vandalia/` (recortes de 0,8 y
+  1,3 GB, colas de GPU y logs).

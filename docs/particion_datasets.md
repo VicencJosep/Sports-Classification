@@ -107,7 +107,7 @@ Son el dominio del producto y no están en ningún dataset público. Papel fijad
 
 | Papel | Partidos |
 |---|---|
-| **Validación** | Mallorca–Barcelona juvenil (`433f62c92b727870` en el backend; 3 goles) y Espanyol–Damm juvenil (`f2c9315d3394c6ee`; 0 goles; 30 fps). Ya sirvieron para fijar umbrales de highlights (`goal_audio_min_db`, anclas) y para mirar errores: no valen como evaluación. La anotación manual de acciones y eventos (`output/annotations/<partido>_Ground_Truth.csv`, lector `scripts/annotation_csv.py`) se hace sobre estos dos. |
+| **Validación** | Mallorca–Barcelona juvenil (`433f62c92b727870` en el backend; 3 goles) y Espanyol–Damm juvenil (`f2c9315d3394c6ee`; 0 goles; 30 fps). Ya sirvieron para fijar umbrales de highlights (`goal_audio_min_db`, anclas) y para mirar errores: no valen como evaluación. La anotación manual de acciones y eventos (`output/annotations/<partido>_Ground_Truth.csv`, lector `scripts/annotation_csv.py`) se hace sobre estos dos. Desde el 2026-11-29 también Vandalia–Colomera (sénior amateur, `3905c2d4ba0500a8`; 2.ª parte anotada por el usuario, 554 marcas en `ground_truth/vandalia_colomera_2a_parte.csv`; 1080p a 29,97 fps): ya se ha mirado y se usa para diagnosticar (§7.14 de la comparativa), así que tampoco vale como evaluación. |
 | **Evaluación** | Dos juveniles nuevos, sin abrir ni mirar hasta que el pipeline esté cerrado; solo se miden (acciones, eventos, goles y highlights) con el marcador o la anotación como verdad. Pendiente de elegirlos. |
 | **Entrenamiento** | Ninguno de momento. Si se afina T-DEED con juveniles (`SNB_tv1`), los partidos anotados para ello serán nuevos y distintos de los dos de validación y los dos de evaluación. |
 
