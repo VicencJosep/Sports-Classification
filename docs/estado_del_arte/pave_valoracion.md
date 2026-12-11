@@ -26,6 +26,14 @@ nosotros, [NV] no verificado / estimado.
 - Del tracking nos llevamos otra cosa: FOOTPASS val son 3 partidos de TV completos con cajas, equipo, dorsal y posición
   métrica por jugador, ya en disco: la primera verdad (plateada) para medir equipo, dorsal y homografía de nuestra cadena
   en partidos enteros.
+- **Actualización 2026-12-11 (§7.33, medido)**: el informe real de PAVE (arXiv 2606.28389, 2 páginas, sin código ni pesos) confirma
+  lo anterior y añade el **fondo a 0,05** en la pérdida del TAAD y el detalle del ensemble (4 DST; fusión ponderada de eventos a ±12
+  fotogramas, puntuación = media × (n/N)^0,5, descartar lo que apoya un solo modelo salvo la entrada; +4,2 en val). Trasladados y
+  medidos en nuestros spotters: el ensemble **no sale del ruido en TV** (mejor 86,9 / 82,5 frente a 86,3 / 82,3 de `SNB_tv3`: nuestras
+  variantes coinciden en la mitad de los candidatos y los miembros distintos son peores) y el fondo 0,05 pierde 1,1. Lo que queda: en
+  amateur el **umbral que viaja** entre partidos mejora (La Roca con umbral de Vandalia 44 → 49-51, con el ensemble o con el fondo 0,05
+  solo) y el **tiro por máximo** de los spotters une lo que ve cada uno (La Roca 8 / 11 al 50 % frente a 5 / 11 de producción). Vía
+  PAVE cerrada; el umbral por clase ajustado en val, que PAVE descarta por sobreajuste, tampoco suma en `SNB_tv3` (82,1 frente a 82,3).
 
 ## 1. Qué es PAVE [P]
 

@@ -77,3 +77,30 @@ sistemáticamente al equipo del fondo: son detecciones fuera del campo (banquill
 
 El balón se proyecta asumiendo z=0 y se marca con `field_xy_assumes_ground: true` — cuando está
 en el aire la proyección es incorrecta por construcción.
+
+### Cámaras amateur: anclas fiables, propagación con el movimiento de cámara y velocidades (2026-12-11, §7.34)
+
+En las dos cámaras amateur anotadas (Vandalia y La Roca) PnLCalib solo resuelve el 6-10 % de los fotogramas y, peor, en La
+Roca **el 54 % de las H «válidas» son falsas**: con 4-6 keypoints el solve cierra con reproyección 0 px y manda a más de la
+mitad de los jugadores fuera del campo; ni el nº de keypoints ni el error de reproyección lo distinguen. Dos piezas nuevas,
+las dos solo CPU y activas por defecto en `--mode full-match` (`config.HomographyConfig.propagate` / `kinematics`):
+
+- `core/camera_motion.py`: **anclas fiables** = H del modelo cuyos fotogramas (≥ 3 jugadores) proyectan dentro del campo
+  a ≥ 90 % de ellos (`trusted_frames`); **propagación** = entre fotogramas consecutivos del paso de calibración se estima la
+  homografía imagen → imagen de la cámara (flujo óptico disperso a 480×270 + RANSAC; sale en el 99,7 % de los pares) y
+  desde cada ancla fiable se encadena hasta `propagate_max_gap_s` (5 s): `H_t = H_a · W(t → a)`. Caché
+  `<vídeo>.homography_prop.jsonl` (campos `source`, `anchor_frame`, `anchor_gap_s`), que `project_tracks` consume igual.
+  Validación en La Roca (dejar fuera cada H y predecirla desde su vecina): error mediano 1,2 m a 0-2 s, 2,5 m a 2-5 s,
+  4,4 m a 5-15 s y 18 m a 15-30 s (p90 mucho mayor porque las referencias incluyen H falsas). Cobertura: tiempo a ≤ 15 s
+  de un ancla fiable, 66 % en La Roca y 34 % en Vandalia (≤ 2,5 s: 24 % / 10 %). ~0,25× tiempo real a 1080p.
+  `python -m core.camera_motion VÍDEO --validate --trusted-from tracks_2d.jsonl` imprime la validación.
+- `core/kinematics.py`: por tracklet, tramos sin huecos > 1 s, mediana + media móvil de 0,5 s sobre `field_xy`, velocidad
+  por diferencias a ±0,5 s, descarte de > 12 m/s (balón 40), distancia = suma de desplazamientos suavizados →
+  `player_stats.json` en `--output-dir` (`{tracker_id: {distance_m, avg_speed_mps, max_speed_mps, seconds_with_position}}`
+  y `ball`) y `speed_mps` en cada track y balón de `tracks_2d.jsonl`. Es lo que pedía el aviso de arriba sobre la velocidad
+  instantánea. El backend lo expone (`speed_mps` en `/tracking`, distancia y velocidades en `/tracklets`) y el frontend lo
+  pinta (capas «Speed» y «Minimap», estadísticas del jugador sobre el tramo cargado).
+
+Lo que sigue sin resolver: la calibración en sí. Las dos cámaras amateur panean, hacen zoom y cambian de posición (detrás de
+la portería, a través de la valla), así que una calibración manual fija por mitad no vale para ellas; vale para cámaras
+fijas (Veo y similares), que aún no tenemos anotadas. Tests: `tests/test_kinematics.py`.

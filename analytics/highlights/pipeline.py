@@ -60,14 +60,15 @@ class HighlightInputs:
     def from_pipeline_layout(cls, video: Path, output_dir: Path) -> "HighlightInputs":
         """Rutas tal y como las deja ``python -m main --mode full-match``:
         cachés junto al vídeo, resultados en ``output_dir``."""
-        from core.ball_spotting import scores_cache_path
+        import config
+        from core.ball_spotting import pipeline_scores_path
 
         video = Path(video)
         output_dir = Path(output_dir)
         possession = video.with_name(f"{video.stem}.possession.jsonl")
         return cls(
             video=video, telemetry=output_dir / "telemetry.json", teams=output_dir / "teams.json",
-            tdeed_scores=scores_cache_path(video), possession=possession,
+            tdeed_scores=pipeline_scores_path(video, config.PipelineConfig().ball_spotting), possession=possession,
             tracks_2d=output_dir / "tracks_2d.jsonl",
         )
 

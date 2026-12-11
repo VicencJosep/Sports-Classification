@@ -64,6 +64,8 @@ def main() -> None:
     ap.add_argument("--tag", default="val", help="pcbas: val | val_merged; snv2: pilot20")
     ap.add_argument("--tol-ms", type=float, default=TOL_MS, help="Tolerancia de emparejamiento (±ms)")
     ap.add_argument("--grid", type=float, nargs="*", default=[round(x, 2) for x in np.arange(0.05, 0.96, 0.05)])
+    ap.add_argument("--cv-games", action="store_true",
+                    help="además, umbral (global y por clase) elegido en los demás partidos y aplicado a cada uno (cifra honesta)")
     args = ap.parse_args()
 
     if args.dataset == "efl":
@@ -89,31 +91,41 @@ def main() -> None:
     def half_of(a: dict) -> int:
         return int(a["half"]) if "half" in a else int(str(a["gameTime"])[0])
 
-    gt = {c: [] for c in classes}
-    pr = {c: [] for c in classes}
-    for game in games:
+    gt_g, pr_g = {}, {}  # por partido; cada partido se desplaza 10 h y cada parte 5 h para no emparejar entre ellos
+    for gi, game in enumerate(games):
         ann = json.loads((label_root / game / labels_name).read_text())["annotations"]
         pred = json.loads((preds_dir / game / "results_spotting.json").read_text())["predictions"]
-        for c in classes:  # un partido = una lista; cada partido se desplaza 10 h y cada parte 5 h para no emparejar entre ellos
-            off = games.index(game) * 36_000_000
-            gt[c] += [float(a["position"]) + off + (half_of(a) - 1) * 18_000_000 for a in ann if a["label"] == c]
-            pr[c] += [(float(a["position"]) + off + (half_of(a) - 1) * 18_000_000, float(a["confidence"]))
-                      for a in pred if a["label"] == c]
-    gt = {c: np.array(sorted(v)) for c, v in gt.items()}
+        off = gi * 36_000_000
+        gt_g[game] = {c: np.array(sorted(float(a["position"]) + off + (half_of(a) - 1) * 18_000_000 for a in ann if a["label"] == c))
+                      for c in classes}
+        pr_g[game] = {c: [(float(a["position"]) + off + (half_of(a) - 1) * 18_000_000, float(a["confidence"]))
+                          for a in pred if a["label"] == c] for c in classes}
 
-    def evaluate(thr: float) -> dict:
+    def counts(subset: list, thr_of: dict) -> dict:
+        """(TP, FP, FN, nº GT) por clase en los partidos `subset` con el umbral de cada clase `thr_of`."""
         per = {}
         for c in classes:
-            tp, fp, fn = match(gt[c], [p for p in pr[c] if p[1] >= thr], args.tol_ms)
+            tp = fp = fn = 0
+            for g in subset:
+                a, b, d = match(gt_g[g][c], [p for p in pr_g[g][c] if p[1] >= thr_of[c]], args.tol_ms)
+                tp += a; fp += b; fn += d
+            per[c] = (tp, fp, fn, int(sum(len(gt_g[g][c]) for g in subset)))
+        return per
+
+    def summarize(per: dict, thr) -> dict:
+        per_d = {}
+        for c, (tp, fp, fn, n) in per.items():
             p, r, f = prf(tp, fp, fn)
-            per[c] = {"P": round(100 * p, 1), "R": round(100 * r, 1), "F1": round(100 * f, 1), "TP": tp, "FP": fp, "FN": fn,
-                      "n_gt": int(len(gt[c]))}
-        common = [c for c in classes if c not in excluded and len(gt[c])]
-        tp, fp, fn = (sum(per[c][k] for c in common) for k in ("TP", "FP", "FN"))
+            per_d[c] = {"P": round(100 * p, 1), "R": round(100 * r, 1), "F1": round(100 * f, 1), "TP": tp, "FP": fp, "FN": fn, "n_gt": n}
+        common = [c for c in classes if c not in excluded and per[c][3]]
+        tp, fp, fn = (sum(per_d[c][k] for c in common) for k in ("TP", "FP", "FN"))
         p, r, f = prf(tp, fp, fn)
         return {"threshold": thr, "overall": {"P": round(100 * p, 1), "R": round(100 * r, 1), "F1": round(100 * f, 1),
                                                "TP": tp, "FP": fp, "FN": fn, "classes": common},
-                "macro_F1": round(float(np.mean([per[c]["F1"] for c in common])), 1), "per_class": per}
+                "macro_F1": round(float(np.mean([per_d[c]["F1"] for c in common])), 1), "per_class": per_d}
+
+    def evaluate(thr: float, subset: list | None = None) -> dict:
+        return summarize(counts(subset or games, {c: thr for c in classes}), thr)
 
     sweep = {t: evaluate(t) for t in args.grid}
     best_t = max(sweep, key=lambda t: sweep[t]["overall"]["F1"])
@@ -127,6 +139,23 @@ def main() -> None:
            "per_class_best": per_class_best,
            "sweep": {str(t): {"F1": v["overall"]["F1"], "P": v["overall"]["P"], "R": v["overall"]["R"], "FP": v["overall"]["FP"]}
                      for t, v in sweep.items()}}
+    cv = None
+    if args.cv_games and len(games) > 1:
+        # Validación cruzada por partidos: umbral (global y por clase) elegido en los demás partidos y aplicado al que queda fuera.
+        tot_g = {c: [0, 0, 0, 0] for c in classes}; tot_c = {c: [0, 0, 0, 0] for c in classes}; chosen = []
+        for g in games:
+            rest = [x for x in games if x != g]
+            sw = {t: summarize(counts(rest, {c: t for c in classes}), t) for t in args.grid}
+            tg = max(sw, key=lambda t: sw[t]["overall"]["F1"])
+            tc = {c: max(sw, key=lambda t: (sw[t]["per_class"][c]["F1"], -t)) for c in classes}
+            chosen.append(float(tg))
+            for c, v in counts([g], {c: tg for c in classes}).items():
+                tot_g[c] = [x + y for x, y in zip(tot_g[c], v)]
+            for c, v in counts([g], tc).items():
+                tot_c[c] = [x + y for x, y in zip(tot_c[c], v)]
+        cv = {"global": summarize({c: tuple(v) for c, v in tot_g.items()}, None),
+              "per_class": summarize({c: tuple(v) for c, v in tot_c.items()}, None), "thresholds_global": chosen}
+        res["cv_games"] = cv
     suffix = "" if args.tol_ms == TOL_MS else f"_tol{int(args.tol_ms)}"
     (out_root / f"prf{suffix}.json").write_text(json.dumps(res, indent=1))
     b = res["best"]
@@ -135,6 +164,11 @@ def main() -> None:
           + "  ".join(f"{c}: P{v['P']:.0f}/R{v['R']:.0f} FP{v['FP']}" for c, v in b["per_class"].items()))
     print("  umbral óptimo por clase: " + "  ".join(f"{c} @{v['threshold']:.2f} P{v['P']:.0f}/R{v['R']:.0f} F1 {v['F1']:.0f} FP{v['FP']}"
                                                   for c, v in per_class_best.items() if v["n_gt"]))
+    if cv:
+        g, c = cv["global"]["overall"], cv["per_class"]["overall"]
+        print(f"  umbral cruzado por partidos (elegido en los demás, aplicado a cada uno): global P {g['P']} R {g['R']} F1 {g['F1']} "
+              f"macro {cv['global']['macro_F1']} (umbrales {cv['thresholds_global']}); por clase P {c['P']} R {c['R']} F1 {c['F1']} "
+              f"macro {cv['per_class']['macro_F1']}")
 
 
 if __name__ == "__main__":

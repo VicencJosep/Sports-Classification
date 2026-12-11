@@ -91,6 +91,11 @@ class Tracklet(BaseModel):
     first_frame: int
     last_frame: int
     frame_count: int
+    # Física en el plano del campo (player_stats.json de core/kinematics.py); None si el pipeline no la produjo.
+    distance_m: float | None = None
+    avg_speed_mps: float | None = None
+    max_speed_mps: float | None = None
+    seconds_with_position: float | None = None
 
 
 class PartAnalysis(BaseModel):

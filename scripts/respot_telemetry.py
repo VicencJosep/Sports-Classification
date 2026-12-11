@@ -40,7 +40,7 @@ from analytics.engine import (
     spotted_ball_actions,
     spotted_event_spans,
 )
-from core.ball_spotting import read_scores, scores_cache_path
+from core.ball_spotting import ensure_pipeline_scores, pipeline_cache_tag, read_scores, scores_cache_path
 
 logger = logging.getLogger(__name__)
 
@@ -61,7 +61,9 @@ def main() -> None:
                         help="telemetry.json anterior del mismo vídeo: con --event-source mixed, de ahí se "
                              "copian los eventos de V-JEPA2 que T-DEED no pone")
     parser.add_argument("--output", required=True, type=Path, help="telemetry.json de salida")
-    parser.add_argument("--model-name", default=spot_cfg.model_name, help="modelo de la caché .tdeed.<modelo>.npz")
+    parser.add_argument("--model-name", default=None,
+                        help="modelo de la caché .tdeed.<modelo>.npz; por defecto la del pipeline "
+                             f"({pipeline_cache_tag(spot_cfg)}), que se funde de sus miembros si aún no existe")
     parser.add_argument("--event-source", choices=["tdeed", "mixed"], default=spot_cfg.event_source)
     parser.add_argument("--thresholds", choices=["auto", "fixed"],
                         default="auto" if spot_cfg.auto_thresholds else "fixed")
@@ -74,7 +76,11 @@ def main() -> None:
     args = parser.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
 
-    cache_path = scores_cache_path(args.source, args.model_name)
+    try:
+        cache_path = (ensure_pipeline_scores(args.source, spot_cfg, compute=False) if args.model_name is None
+                      else scores_cache_path(args.source, args.model_name))
+    except FileNotFoundError as exc:
+        raise SystemExit(f"{exc}: este script no infiere nada, corre antes main.py --mode full-match")
     tracks_path = args.source.with_suffix(".tracks.jsonl")
     for path in (cache_path, tracks_path):
         if not path.exists():

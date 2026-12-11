@@ -244,3 +244,11 @@ la versión que esté instalada) es el primer sitio a mirar.
    como root — si una sesión de Claude Code sin acceso root al host necesita tocarlos, tiene
    que dárselos un comando para que lo ejecutéis vosotros dentro del contenedor (como se hizo
    aquí), no puede escribirlos directamente desde fuera.
+
+## TensorBoard: `tensorboard` y `tb-nightly` a la vez (2026-12-02)
+
+El contenedor traía `tensorboard 2.21.0` y `tb-nightly 2.21.0a20251023` instalados a la vez: `tensorboard` arranca y muere
+con `ValueError: Duplicate plugins for name projector`. Los dos paquetes comparten el directorio `tensorboard/`, así que
+desinstalar uno borra los ficheros del otro. Arreglo aplicado: `pip uninstall -y tb-nightly` y después
+`pip install --force-reinstall --no-deps tensorboard==2.21.0`. Si se reconstruye la imagen hay que evitar que algo vuelva a
+instalar `tb-nightly`. Uso en `docs/uso/spotter_tv.md` (curvas de la fase 1, puerto 6006).

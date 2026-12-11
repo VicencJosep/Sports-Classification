@@ -18,6 +18,11 @@ a su propio mejor umbral) y, con ``--edits review/edits.jsonl``, el reparto de l
 pipeline ya tenía (sin tocar o corregidas) y filas añadidas a mano, más cuántas de las borradas sigue disparando
 cada modelo: mide cuánto del acierto es sesgo de origen (la hoja nace de las detecciones del pipeline).
 
+El umbral óptimo es oráculo (se elige en el mismo conjunto). Dos cifras sin oráculo (2026-11-28): ``--cv-minutes``
+elige el umbral en los minutos pares del tramo y lo aplica a los impares, y al revés, sumando las cuentas de las dos
+mitades evaluadas; ``--threshold-from otro.eval.json`` aplica a cada modelo el umbral elegido en otro partido (el de
+ajuste, Vandalia) y es la cifra que vale en el de evaluación (La Roca).
+
 Uso (contenedor):
     python -m scripts.benchmark.eval_gt_prf --gt ground_truth/2019-10-01_Middlesbrough-Preston_North_End.gt.json \
         --video "datasets/SoccerNet/england_efl/2019-2020/2019-10-01 - Middlesbrough - Preston North End/720p.mp4" \
@@ -54,7 +59,10 @@ RAW_TO_SN = {"FOUL": "Foul", "KICK-OFF": "Kick-off", "CORNER": "Corner", "PENALT
 NOT_TUNED = {"FREE KICK", "GOAL"}
 NAMES = {"SoccerNetBall_test": "T-DEED 200MF", "SoccerNetBall_challenge2": "T-DEED producción",
          "AdaSpot_big": "AdaSpot-b", "AdaSpot_small": "AdaSpot-s", "Fusion_T200_AdaB": "Fusión 200MF+AdaSpot-b",
-         "SNB_pano1": "T-DEED SNB_pano1"}
+         "SNB_pano1": "T-DEED SNB_pano1", "AdaSpot_big_adabn": "AdaSpot-b + AdaBN",
+         "AdaSpot_small_adabn": "AdaSpot-s + AdaBN", "SoccerNetBall_challenge2_adabn": "T-DEED producción + AdaBN",
+         "SoccerNetBall_test_adabn": "T-DEED 200MF + AdaBN", "SNB_pano1_adabn": "T-DEED SNB_pano1 + AdaBN",
+         "SNB_tv3": "T-DEED SNB_tv3 (fase 1)", "ENS_tv3_c2": "Media SNB_tv3 + producción"}
 ES = {"PASS": "Pase", "DRIVE": "Conducción", "HEADER": "Cabezazo", "HIGH PASS": "Pase alto", "OUT": "Fuera",
       "CROSS": "Centro", "THROW IN": "Banda", "SHOT": "Tiro", "BALL PLAYER BLOCK": "Bloqueo",
       "PLAYER SUCCESSFUL TACKLE": "Entrada", "FREE KICK": "Libre directo", "GOAL": "Gol", "Corner": "Córner",
@@ -203,6 +211,29 @@ def best_threshold(gt, pk, classes, tol_s, grid) -> float:
     return max(grid, key=lambda t: micro(counts_at(gt, pk, classes, t, tol_s), classes)[2])
 
 
+def split_by_minute(gt: dict[str, np.ndarray], pk: dict[str, list], span: tuple[float, float], parity: int):
+    """Mitad ``parity`` (0 = minutos pares, 1 = impares, contados desde el inicio del tramo) de la verdad y de los picos."""
+    def sel(t: float) -> bool:
+        return int((t - span[0]) // 60) % 2 == parity
+    return ({c: (v[[sel(t) for t in v]] if len(v) else v) for c, v in gt.items()},
+            {c: [p for p in v if sel(p[0])] for c, v in pk.items()})
+
+
+def cv_minutes(gt, pk, tuned, classes, tol_s, span) -> tuple[list[float], dict[str, tuple[int, int, int]]]:
+    """Umbral trasladado dentro del mismo partido: se elige en los minutos pares y se aplica a los impares, y al revés;
+    devuelve los dos umbrales y las cuentas sumadas de las dos mitades evaluadas (ninguna cifra es oráculo)."""
+    thr, cnt = [], defaultdict(lambda: [0, 0, 0])
+    for fit in (0, 1):
+        g_fit, p_fit = split_by_minute(gt, pk, span, fit)
+        g_ev, p_ev = split_by_minute(gt, pk, span, 1 - fit)
+        t = best_threshold(g_fit, p_fit, tuned, tol_s, GRID)
+        thr.append(t)
+        for c, v in counts_at(g_ev, p_ev, classes, t, tol_s).items():
+            for i in range(3):
+                cnt[c][i] += v[i]
+    return thr, {c: tuple(v) for c, v in cnt.items()}
+
+
 # ----------------------------------------------------------------------------- ediciones del visor
 def load_edits(path: Path) -> tuple[list[dict], list[dict]]:
     """(añadidas a mano, borradas) como ``{"t", "cls"}``; las etiquetas del visor usan ``_`` (``high_pass``)."""
@@ -253,6 +284,10 @@ def main() -> None:
     ap.add_argument("--fps", type=float, help="fps real del vídeo para cachés sin ese campo (Espanyol: 30)")
     ap.add_argument("--fixed", type=float, nargs="*", default=[0.2, 0.3, 0.5], help="umbrales fijos a informar")
     ap.add_argument("--edits", type=Path, help="review/edits.jsonl del visor (reparto por origen de la verdad)")
+    ap.add_argument("--cv-minutes", action="store_true",
+                    help="además del oráculo, umbral elegido en los minutos pares y aplicado a los impares (y al revés)")
+    ap.add_argument("--threshold-from", type=Path, metavar="EVAL_JSON",
+                    help="aplica a cada modelo el umbral guardado en el --json-out de otro partido (p. ej. el de ajuste)")
     ap.add_argument("--title", default="")
     ap.add_argument("--md-out", type=Path)
     ap.add_argument("--json-out", type=Path)
@@ -287,6 +322,10 @@ def main() -> None:
         logger.info("ediciones en el tramo: %d añadidas (%d filas de la verdad casan), %d borradas",
                     len(added), int(is_added.sum()), len(deleted))
 
+    ext_thr: dict[str, float] = {}
+    if args.threshold_from:
+        ext_thr = {m: v["threshold"] for m, v in json.loads(args.threshold_from.read_text())["models"].items()}
+
     report: dict[str, dict] = {}
     for m, c in caches.items():
         pk = peaks(c.probs, c.classes, c.stride, c.fps, span)
@@ -296,6 +335,13 @@ def main() -> None:
                                                     for k, v in cnt.items()},
                    "total": micro(cnt, tuned), "total_tol1s": micro(counts_at(gt, pk, bas_in_gt, thr, 1.0), tuned),
                    "fixed": {str(t): micro(counts_at(gt, pk, bas_in_gt, t, args.tol_s), tuned) for t in args.fixed}}
+        if args.cv_minutes:
+            thr_cv, cnt_cv = cv_minutes(gt, pk, tuned, bas_in_gt, args.tol_s, span)
+            r["cv"] = {"thresholds": thr_cv, "total": micro(cnt_cv, tuned),
+                       "per_class": {k: prf(*v) for k, v in cnt_cv.items()}}
+        if m in ext_thr:
+            r["transfer"] = {"threshold": ext_thr[m],
+                             "total": micro(counts_at(gt, pk, bas_in_gt, ext_thr[m], args.tol_s), tuned)}
         # cualquier acción (sin etiqueta), a su propio umbral
         pk_any = peaks(any_action_probs(c), ["background", "ANY"], c.stride, c.fps, span)
         gt_any = {"ANY": np.sort(np.concatenate([gt[k] for k in bas_in_gt]))}
@@ -351,6 +397,14 @@ def main() -> None:
     for t in args.fixed:
         lines.append(f"Total a umbral fijo {t:g}: " + "; ".join(
             f"{NAMES.get(m, m)} {fmt_pr(*report[m]['fixed'][str(t)][:2])}" for m in models) + ".")
+    if args.cv_minutes:
+        lines.append("Total con umbral cruzado por minutos alternos (elegido en una mitad, aplicado a la otra): " + "; ".join(
+            f"{NAMES.get(m, m)} {fmt_pr(*report[m]['cv']['total'][:2])} (F1 {100 * report[m]['cv']['total'][2]:.0f}; "
+            f"umbrales {'/'.join(f'{t:.2f}' for t in report[m]['cv']['thresholds'])})" for m in models) + ".")
+    if ext_thr:
+        lines.append(f"Total con el umbral de `{args.threshold_from.name}`: " + "; ".join(
+            f"{NAMES.get(m, m)} {fmt_pr(*report[m]['transfer']['total'][:2])} (umbral {report[m]['transfer']['threshold']:.2f})"
+            for m in models if "transfer" in report[m]) + ".")
     if added is not None:
         lines.append("")
         lines.append("| Origen de la fila (clases comunes) | Nº | " + " | ".join(NAMES.get(m, m) for m in models) + " |")

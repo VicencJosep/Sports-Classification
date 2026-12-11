@@ -107,7 +107,8 @@ def adapt_bn(model, selector, ds, args) -> None:
 def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--model", default="SoccerNetBall_big", choices=["SoccerNetBall_big", "SoccerNetBall_small"])
+    ap.add_argument("--model", default="SoccerNetBall_big",
+                    help="SoccerNetBall_big | SoccerNetBall_small | un afinado de train_adaspot.py (SoccerNetBall_big_<tag>)")
     ap.add_argument("--split", default="test")
     ap.add_argument("--videos", nargs="*", type=Path, help="Vídeos 796x448 sueltos (p. ej. cámara virtual) en vez del split EFL")
     ap.add_argument("--use_gt_roi", action="store_true",
@@ -134,7 +135,7 @@ def main() -> None:
     model, cfg, names, Dataset = load(args.model, args.device)
     selector = model._model.roi_selector = RoIOverride(model._model.roi_selector, log_saliency=not args.no_log_saliency)
     Dataset = with_rois(Dataset)
-    tag = "AdaSpot_" + args.model.split("_")[1] + ("_adabn" if args.adapt_bn else "")
+    tag = "AdaSpot_" + args.model.split("_", 1)[1] + ("_adabn" if args.adapt_bn else "")  # big | small | big_<tag>
     videos = args.videos or [LABELS_ROOT / g["video"] / "720p.mp4"
                              for g in json.loads((TDEED_SPLITS / f"{args.split}.json").read_text())]
     for video in videos:

@@ -72,7 +72,7 @@ class FootballMemory:
         tracklets: list[Tracklet] = []
         if base is not None:
             TrackingIndex.build(base).save(mem / "base.idx")
-            tracklets = summarize_tracklets(base, analysis.teams)
+            tracklets = summarize_tracklets(base, analysis.teams, out / "player_stats.json")
         if possession is not None:
             TrackingIndex.build(possession).save(mem / "possession.idx")
         write_json_atomic(mem / "tracking.json", meta)

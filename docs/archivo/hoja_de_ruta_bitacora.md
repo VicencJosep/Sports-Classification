@@ -345,3 +345,210 @@
   procesado de señal, sin entrenar), probar producción a 25 fps (a 30 fps el paso 2 da 15 fotogramas/s frente a los 12,5
   del entrenamiento) y qué papel tienen La Roca (propuesta: evaluación) y Vandalia (propuesta: ajuste) en
   `docs/particion_datasets.md`, que aún no las recoge. Sin GPU en este servidor.
+- **2026-11-28**: el usuario fija prioridades tras la migración: pulir el modelo de eventos (pro + amateur, todas las
+  opciones abiertas) y los highlights amateur (sesión paralela); panorámica y MTAH «súper aparcados». Comparado con la
+  hoja de ruta y reescrito §0 con el plan por etapas (medir → sin entrenar → `SNB_tv1` con dominios mezclados → segunda
+  etapa → modelo nuevo condicional); rama `exp/eventos-amateur` desde `exp/mtah-posesion`. Aclarado qué es Vandalia
+  (Vandalia CF–Colomera 5-1, 1.ª Andaluza, `3905c2d4ba0500a8`, bajado el 18-11 junto a La Roca) y fijado su papel: ajuste;
+  La Roca: evaluación (§6 de la partición). Sin marcador en pantalla ni lista de goles en YouTube, los 6 goles se
+  localizaron con la envolvente RMS del audio y fotogramas posteriores buscando el saque de centro (1 en la 1.ª parte,
+  ~30:05; 5 en la 2.ª: ~63:45, 75:20, 79:40, 83:03, 88:25; descanso ~46:40, saque de la 2.ª ~49:40): el usuario anota la
+  2.ª parte a ciegas y pide que el pipeline haga al menos eso («el audio es clave») → `scripts/audio_goal_candidates.py`.
+  Descargas desatendidas desde HF (`output/descargas/`): SN-BAS-2025 (15 GB, extraído y enlazado en
+  `datasets/SoccerNet/england_efl/`), SN-PCBAS-2026 val Full HD + tácticos + train a 352x640 y, al final, train Full HD
+  (184 GB). Las dos GPU las ocupa otro entrenamiento (8 GB cada una): nada de inferencia hoy. Medido sin GPU (§7.21):
+  `--cv-minutes` reproduce el oráculo en Mallorca y Espanyol (79 / 81 y 76 / 77); consenso de producción + `SNB_pano1` +
+  AdaSpot-s+AdaBN: «≥ 2 de 3» 74 / 70 y 45 / 57, «3 de 3» 81 / 20 y 85 / 32, producción + `SNB_pano1` solos 64 % y 26 % de
+  precisión; `active_minutes` 50 / 49 min frente a 30,5 / 37,2 reales (20 s con ≥ 3 picos ≥ 0,20: 34,7 / 38,0). Código:
+  `eval_gt_prf.py` (`--cv-minutes`, `--threshold-from`), `scripts/benchmark/consensus_labels.py`, AdaBN en
+  `core/ball_spotting.py` (`--adapt-bn`, sin ejecutar). Hallazgo de la migración: `output/la_roca_inferencia/` y
+  `output/resumen_spotters/` no están en este servidor (la evaluación de §7.19 se hizo en otra máquina): pedirlos.
+  52 tests en verde. Pendiente del usuario: hoja de Vandalia, cachés de La Roca, ventana de GPU.
+- **2026-11-29**: el usuario entrega la hoja a ciegas de Vandalia–Colomera, 2.ª parte
+  (`backend/storage/outputs/3905c2d4ba0500a8/full/review/ground_truth_00m00-91m23.csv`: 555 filas de 46:02 a 1:30:56;
+  pase 297, conducción 140, pase alto 49, cabezazo 25, banda 14, falta 10, tiro 9, gol 4, saque de centro 3, córner 2,
+  libre 1). Corrige la estimación por audio del 28-11: los goles de la 2.ª parte son 76:29, 83:09, 88:31 y 90:56 (63:50 y
+  79:45 eran una falta y juego; 90:53 era gol y no el final; el pico más fuerte, 75:25, es un tiro 64 s antes del gol) y
+  la 2.ª parte empieza ≈ 46:00, no en 49:40. Medido el audio como generador de candidatos (§7.22): los 4 goles tienen pico
+  ≥ +12 dB a ≤ 10 s con rangos 1-8 entre 33 picos ≥ +6 dB; ningún tiro sin gol lo tiene; 3 de los 12 picos más fuertes son
+  faltas. Conclusión: audio para candidatos, confirmación geométrica por saque de centro, nunca a ojo con miniaturas.
+  GPU y CPU ocupadas por otro entrenamiento (carga 14-15 en 16 núcleos): no se puntuó nada; queda
+  `output/eventos_amateur/run_vandalia_scoring.sh` (espera GPU libre, 8 modelos, ~2 h, evalúa con `--span 2762 5484 --fps 30`).
+  FOOTPASS terminó de bajarse (206 GB con el train Full HD) y se extraen val, tácticos y train 352x640
+  (`output/descargas/extraer_pcbas.log`). Papel de Vandalia actualizado en la partición §6 y en §0.
+- **2026-11-30 → 2026-12-01** (sesión de noche y día; rama `exp/eventos-amateur`): el usuario fija el objetivo (§0 de la hoja
+  de ruta reescrito): el sistema de eventos más potente posible, primero en TV (base del TFG, SN-BAS test y FOOTPASS val) y
+  después amateur, sin restricción comercial ni de GPU, en dos fases (detector de «hay acción» afinado con todos los datos +
+  agente que decide la clase con varias señales y comprensión de vídeo en los casos dudosos); orden aprobado: medir
+  primero cuánto ayuda el decisor. Reglas nuevas: GPU libre toda la noche con informe por la mañana; SoccerNet-v2 **no**
+  se copia del NAS sino que se descarga (`tartotarto/soccernet-500-videos`, espejo de HF sin restricción: el oficial
+  `SoccerNet_raw_HQ` exige pedir acceso; 1000/1000 ficheros 720p el 02-12 a la 01:41). Entrada y bloqueo fuera del
+  vocabulario del decisor. **Cola de GPU** `output/noche_1130/` (`worker.sh` con candados y reintento, `trabajos*.txt`):
+  noche 50 trabajos (análisis completos de Vandalia y La Roca, cachés de FOOTPASS val y 21 de train, detección de balón
+  del 117092) y día 160 (EFL con producción / AdaSpot-b / T-DEED 200MF, FOOTPASS train 48, 20 vistas de SoccerTrack);
+  vistas `vcam796vl1` de los 10 partidos de SoccerTrack rehechas en CPU. Lecciones: los trabajadores que esperaban a los
+  análisis no detectaron sus procesos zombis (media GPU parada toda la noche; corregido), el límite horario iba en UTC, y el
+  disco de datos es mecánico (descargar y calcular a la vez dejan la GPU al 0-14 %: pausar la descarga); T-DEED y AdaSpot no
+  caben juntos en 16 GB a lote 2 → `TDEED_BATCH_SIZE=1` en `core/ball_spotting.py`. **§7.24** (`scripts/fase2/{ficha,decisor,
+  estado}.py`, sin GPU): decisor de árboles sobre la ficha de evidencias de cada candidato, FOOTPASS val F1 51 → 72;
+  descompuesto con líneas base sin entrenar: umbral por clase +4, media producción + AdaSpot-b +11, decisor +6 micro / +9
+  macro; el contexto de los detectores vale +1,8 y el estado del juego con las posiciones anotadas de FOOTPASS (sin balón,
+  53 rasgos) +0,3 / +1,2 → no producir posiciones con el tracking para la fase 2; techo del agente con ~260 consultas por
+  partido: +4 micro, +8 macro, tiro +14. Pendiente: repetir con los 48 partidos (lanzado el 02-12), medir en SN-BAS test y
+  SoccerTrack, entrenador de la fase 1, comprensión de vídeo en la zona de duda; el usuario debe pedir el acceso oficial a
+  `SoccerNet/SoccerNet_raw_HQ`.
+- **2026-12-02 → 03** (rama `exp/eventos-amateur`): evaluación sobre vídeo entero de la fase 1 (§7.25,
+  `output/spotter_tv/eval/`). `SNB_tv1` (lr 1e-4, mejor época 1; sobreajusta desde la 2): FOOTPASS val mAP 38,5 → 42,4,
+  F1 65,9 → 78,7 (FP 2172 → 898); Middlesbrough mAP 82,3 → 83,6 pero F1 87,5 → 82,2 y macro 78,9 → 65,2 (tiro, centro, pase
+  alto, entrada): incumple la no-regresión. Noche con la cola `scripts/spotter_tv/cola_noche.sh` (DDP + dos trabajadores
+  con candados, límite 07:45): `SNB_tv1c` (lr 3e-5, SN-BAS 0,35, 3 épocas; val 1,804) y `SNB_tv1b` (backbone congelado)
+  quedan en Middlesbrough F1 83,2 y 81,9: ni el lr ni el backbone explican la regresión. **Media de probabilidades
+  `SNB_tv1` + `challenge2` (`ENS_tv1_c2`, CPU)**: FOOTPASS 42,1 / 80,8 / 55,3, Middlesbrough 86,9 / 87,6 / 76,8, EFL test
+  86,0 / 90,2 / 75,5, SoccerTrack 43,3 / 69,0 / 37,4: gana o empata en todo. Incidencia: el checkpoint de `SNB_tv1b`
+  guardaba tensores en `cuda:1` → `map_location="cpu"` en `core/ball_spotting.py`; `SNB_tv1b` y `SNB_tv1c` registrados en
+  `_CONFIG_OF`. Cachés de `SNB_tv1` en FOOTPASS train: 14 de 48. La CPU (16 núcleos) es el cuello de botella al puntuar y
+  al evaluar (carga 90 con el entrenamiento y procesos ffmpeg de otra sesión).
+- **2026-12-03 → 04** (rama `exp/eventos-amateur`; noche de GPU): ablación de fuentes (`SNB_tv1_nofp`, `_nosn`): ninguna
+  explica la regresión en EFL; SN-v2 no aporta en FOOTPASS. Fase 2 con 48 partidos (A/B/C/D48): 73,2 / 71 / 73 / 75,0, y
+  en el **mismo protocolo** (`eval_prf` ±0,5 s) la media `SNB_tv1` + producción da 80,8 → la etapa de candidatos del decisor
+  estrangula a los detectores; matriz de confusión: 90 % del error es acción/fondo. El usuario corrige dos cosas: no entrenar
+  la cabeza SN ni usar clips de SN-v2 (ya vistos por `challenge2`); registrar sus decisiones en el momento; el coste de cómputo
+  no importa (afinar T-DEED y AdaSpot, backbone mayor o 3D, promediar). Reescalado PyAV/cv2 corregido pero irrelevante
+  (`SNB_tv2` ≡ `SNB_tv1_nosn`). **Control `SNB_tv2_bas` (solo SN-BAS) también perdía Middlesbrough (83,5) → culpable el
+  entrenador → signo del desplazamiento invertido respecto a T-DEED** (`displ = fotograma − evento`); corregido 03:40 y
+  relanzado (`cola_tv3.sh`): `SNB_tv3_bas` 87,7 (control cumplido), `SNB_tv3` FOOTPASS 44,4 / 82,3 / 56,8 y Middlesbrough
+  86,5 / 86,3 / 75,8. Partición verificada: `challenge2` entrenó con 6 EFL y validó en Middlesbrough; nuestros afinados
+  entrenan con los 4 de train. Incidencias: `pkill -f` con el patrón en la propia línea de órdenes se mata a sí mismo
+  (usar `[c]ola`); `output/fase2/` es de root (redirigir dentro del contenedor). §7.25 ampliado; §0 con tabla única.
+- **2026-12-04 (día)**: el control corregido valida el entrenador (`SNB_tv3_bas` Middlesbrough 87,7); `SNB_tv3` FOOTPASS val
+  82,3 / Middlesbrough 86,3 (§7.25); la media con producción ya no suma en micro (81,3) pero sí en macro. Partición verificada
+  en los JSON de T-DEED: `challenge2` entrenó con 6 EFL y validó en Middlesbrough; nuestros afinados, con los 4 de train.
+  **Amateur (§7.26, petición del usuario)**: `SNB_tv3` es el mejor spotter suelto en Vandalia (F1 cruzado 56 vs 55) y La Roca
+  (52 vs 44-46); con umbral trasladado desde Vandalia, la media gana en los 4 partidos (La Roca 46, Mallorca 74, Espanyol 66;
+  juveniles = verdad sesgada); el umbral sigue sin trasladarse (0,60 → recall 36) y los tiros de Vandalia a 0 / 12. Trampa:
+  Vandalia se evalúa con `--fps 29.97` (con 30, F1 19). **Cifra honesta** (`eval_prf --cv-games`, umbral elegido en los otros
+  partidos): `SNB_tv3` 82,3 / macro 6 clases 73,5, media 75,3, producción 63,9 / 62,0; PAVE ≈ 73,3. **Entrenador de AdaSpot**
+  (`train_adaspot.py`; datos compartidos en `fase1_data.py`; `adaspot_scores.py` acepta afinados) escrito y probado en CPU;
+  humo y afinado `SoccerNetBall_big_tv1` en `cola_adaspot.sh` (espera GPU libres). En GPU: `SNB_tv3L` (6 épocas, DDP) →
+  evaluación, ganador frente a `SNB_tv3` y 48 cachés de FOOTPASS train (`cola_tv3L.sh`). Decisiones del usuario registradas:
+  sin SN-v2 ni cabeza SN; coste de cómputo irrelevante; afinar T-DEED y AdaSpot y promediar; registrar decisiones al momento.
+- **2026-12-04 (tarde) → 06**: `SNB_tv3L` (6 épocas, DDP, 4 h) acaba a las 15:39: val estancada desde la época 2; FOOTPASS 82,2 /
+  Middlesbrough 86,2 = `SNB_tv3` (82,3 / 86,3) → ganador `SNB_tv3` por la regla; 48 cachés de FOOTPASS train de 16:40 a 00:39
+  (≈ 19 min por partido y GPU). El usuario decide **no afinar con Vandalia ni con nada amateur por ahora** y medir `SNB_tv3L` en
+  los 4 GT amateur en igualdad de condiciones; se encadena en el host `output/eventos_amateur/run_amateur_tv3L.sh` (espera a
+  `cola_tv3L.sh`, puntúa, evalúa en CPU y lanza `cola_adaspot.sh` con `FIN` absoluto, porque la cola calculaba las 07:45 como
+  «mañana» al arrancar). Resultado (§7.26, añadido): `SNB_tv3L` empata con `SNB_tv3` también en amateur (Vandalia F1 cruzado 57 vs
+  56; La Roca cifra válida 48 vs 44 por calibración, dentro del partido 48 vs 52; juveniles −1); 0 / 11 tiros en La Roca.
+  **AdaSpot-b afinado** (`SoccerNetBall_big_tv1`, §7.27; humo 11,8 GB; 01:30 → 03:42, la mitad que T-DEED): FOOTPASS val 72,9 → 76,4
+  (+3,5; T-DEED +16,4), Middlesbrough 71,4 (sin regresión), 6 puntos bajo `SNB_tv3`. **Fusión `SNB_tv3` + `AdaSpot_big_tv1`**
+  (06-12, CPU): FOOTPASS 82,2 (= `SNB_tv3`; macro +2 solo al umbral global), Middlesbrough 84,2 (−2,1); el barrido de pesos en
+  Middlesbrough da 0 a AdaSpot → la media no suma ni con producción ni con el AdaSpot afinado: vía «promediar» cerrada. Pregunta
+  del usuario sobre la mezcla: hoy footpass 0,5 / snbas 0,33 / soccertrack 0,17 (natural 83 / 6 / 11), 60 % de clips sobre evento,
+  1/√f por clase; opciones ordenadas (SN-BAS más pesado, sin SoccerTrack, dos etapas, `--p-event`, aplanado) sin lanzar nada.
+  Trampa: `output/spotter_tv/eval/` es de root (escribir desde el contenedor). Documentado en §7.25, §7.26, §7.27 y `docs/uso/spotter_tv.md`.
+- **2026-12-06**: fusión `SNB_tv3` + `AdaSpot_big_tv1` medida en CPU (§7.27, no suma; pesos ajustados → AdaSpot 0). Pregunta del
+  usuario: vía a seguir y viabilidad de un agente que repase el decisor para los tiros amateur. Flujo de 9 agentes (5 lectores,
+  1 medidor en CPU, síntesis, 2 verificadores; 20 min): la medición nueva (`output/eventos_amateur/tiros_candidatos.{py,md}`,
+  §7.28) confirma y amplía §7.23: Vandalia = ceguera de los modelos de TV (`SNB_tv3` 9/12 con SHOT < 0,05, producción y
+  `SNB_tv3L` 12/12; solo `SNB_pano1` ve 5+4/12 a 42-119 candidatos/h), La Roca = confianza y competencia de clase (`SNB_tv3`
+  8/11 ≥ 0,05, gana 3/11, 2.ª en 4; producción a 0,10 recupera 8/11 con 15 candidatos); `SNB_tv3L` ciego en ambos (clase
+  inestable); AdaSpot-b sin candidatos. Agente revisor: viable en La Roca (15-60 candidatos/partido; listón producción + AdaBN
+  70 / 64), inútil en Vandalia sin cambiar la fase 1; VLM como juez sigue cerrado. Los verificadores corrigieron 9-10 citas
+  y cifras de la síntesis (rango de SHOT 2.ª en 4/11 y no 7/11; AUC de los VLM por banco; no-regresión = 85,5; entrada y
+  bloqueo ya fuera del vocabulario; la salvedad «no a ciegas» del informe era falsa y se corrigió). Vía recomendada en §7.28.
+- **2026-12-06 (tarde)**: el usuario no entiende las seis opciones de §7.28 y propone usar las herramientas del pipeline (tracking,
+  homografía, balón fuera) para reinterpretar la última acción antes de una salida de fondo como tiro. Inventario en Vandalia y
+  La Roca: balón 43 / 64 % de fotogramas, poseedor 55 / 60 %, homografía válida 6-24 % (PnLCalib es de TV), 0/12 y 4/11 tiros
+  con posición. Dos agentes en CPU (§7.29): la regla «fuera/gol → acción previa = tiro» da ≤ 10 % de precisión (la verdad no
+  anota «fuera»; el OUT de T-DEED dispara 140-490/h y mezcla laterales; como filtro de SHOT ≥ 0,05 sube la precisión de 32 a 50 %
+  en La Roca); la cercanía del portero en la imagen sí separa (tiros 100 px, otras 300-400) y como puerta con «coge el balón o
+  el balón desaparece» da 10/12 tiros con 41 falsos/h en Vandalia y 7/11 con 92/h en La Roca. Siguiente sin GPU: anotar «fuera
+  de fondo» y «saque de puerta», detector de salida con el tracking, capa de reglas, calibración para cámaras amateur.
+  Memoria nueva: explicar en llano y razonar sobre el partido con el pipeline antes que entrenar.
+- **2026-12-06 (noche)**: el usuario pide seguir la vía del pipeline sin dejar el modelo, y pregunta si superamos los benchmarks de
+  los artículos y si vale para el TFG. Respuesta: no estamos medidos en el test oficial de SN-BAS (nuestros afinados parten de
+  `challenge2`, que vio Stoke y Reading) y en PCBAS no somos comparables (PAVE identifica al jugador); lo sólido es +16 sobre el
+  modelo público en FOOTPASS val. Preparada `scripts/spotter_tv/cola_receta.sh` (~16 h, pendiente de visto bueno): tres recetas ×
+  2 semillas, `SNB_tv3_s1` (ruido entre semillas) y `SNB_tv4_clean` (receta desde `SoccerNetBall_test`, 200MF, limpio → mAP@1 en
+  Stoke + Reading frente a 58,9 del artículo); para ello `train_fase1.py --config` y `core/ball_spotting.py` lee `config` de
+  `args.json`. Backbone mayor (1,6 GF, timm) = siguiente palanca tras la receta (cambio pequeño en el T-DEED vendorizado).
+  Vía del pipeline (§7.29, añadidos): `scripts/fase2/paradas.py` (paradas junto a portería con tracking + posesión; 11/12 y
+  10/11 tiros con parada; 58 y 108 candidatos con miniaturas y mosaicos para que el usuario anote «fuera de fondo» / «saque de
+  puerta») y `scripts/fase2/tiros_reglas.py` (regla parada + portero < 0,15 + última acción ≥ 0,1: Vandalia 6-7/12 al 33-42 %
+  frente a 0-1 de la línea base; La Roca 3/11 al 13 %, allí bajar el umbral da 6/11 al 67-75 %). Conclusión: red de seguridad
+  para el spotter ciego, con interruptor por partido (máx. de SHOT en la parte < 0,2) o como características del decisor.
+- **2026-12-06 (noche) → 07, sesión «arquitectura»** (paralela a la de la receta de datos; permiso del usuario para la GPU toda la
+  noche): (1) **Radiografía** de todos los spotters sobre las cachés (`scripts/benchmark/radiografia.py`, CPU; §7.30): por qué se pierde
+  cada evento y qué son los sobrantes, detectar frente a clasificar, confusión cruda, sesgo temporal, calibración, densidad y eventos
+  que no ve nadie, en 8 conjuntos y 9-11 modelos. Hallazgos: en TV en dominio no hay ceguera (96 % visto; 60-64 % de los fallos bajo el
+  umbral; detección F1 88, clase 96 %); en FOOTPASS producción pierde separabilidad (det. 74, 425 FP/h, umbral 0,15-0,45 por partido) y
+  `SNB_tv3` la recupera (det. 85, 147 FP/h, 0,50-0,55), quedando el tiempo (|Δt| 120 ms; pases +125 ms: ancla de FOOTPASS) y las clases
+  raras; en amateur el fallo es **detectar** (det. F1 58-61, 290-500 FP/h, 35-55 % fantasmas) y no clasificar (88-92 %); tiros de Vandalia
+  ciegos con todo modelo de TV; AdaSpot-b se apaga por BatchNorm y no por la RoI (`adaspot_roi_dinamica.py`: la RoI se mueve igual en
+  TV y amateur); `SNB_pano1` va 0,24 s adelantado (ancla de SoccerTrack; +2,9 F1 al desplazarlo). **Anclas mal medidas en `build_labels.py`**: el pase de FOOTPASS va +30…+100 ms antes que el de SN-BAS (no +170) y la verdad de SoccerTrack ~240 ms antes (no 150); `SNB_tv3` dispara +123 ms tarde en FOOTPASS y mover sus picos −0,16 s da +1,5 de F1 (en SoccerTrack −0,24 s da +3,5…+5,5 a cualquier modelo); afecta a la receta de datos de la otra sesión. (2) **Arquitectura** (§7.31,
+  `scripts/arquitectura/`, `docs/uso/arquitectura.md`): backbones intercambiables (RegNetY 2D + GSF, X3D-M/L 3D de pytorchvideo) con la
+  parte temporal y las cabezas de `challenge2`; sonda: X3D-M 1,4 s/clip y 7,6 GB, modelo completo 2,5 s/clip y 12 GB; `cola_arq.sh`
+  entrena `ARQ_x3dm` (DDP, 5 épocas) y el control `ARQ_rny008i` (RegNetY de ImageNet, mismo entrenador), puntúa Middlesbrough,
+  FOOTPASS val, Vandalia y La Roca y evalúa en CPU → `output/arquitectura/eval/`. Criterios escritos antes de lanzar. Trampas:
+  `pytorchvideo` instalado a mano en el contenedor; la parte temporal de T-DEED pesa 40,6 M parámetros frente a 3-5 M del backbone.
+- **2026-12-07 (madrugada)**: el usuario no anotará paradas ni fueras y descarta reglas de umbral fijo. Flujo de 4 agentes (CPU):
+  `scripts/fase2/senales_tiro.py` (98 señales por candidato en los 4 partidos; cobertura 100 % de los tiros) y
+  `scripts/fase2/decisor_tiro.py` (HGB y regresión logística, un partido fuera, umbral aprendido). §7.30: el decisor no gana al
+  spotter (La Roca 7/10 al 15 % frente a 6/10 al 60 % de SHOT de producción con umbral aprendido); en Vandalia 2/10; solo
+  spotters es la mejor ablación; audio y p_SHOT mandan. Los verificadores corrigieron el doble conteo gol+remate (cifras en
+  eventos únicos), una fuga parcial en el modo dev y la ablación «sin pano1». Arreglado `ficha.rms_db` (ffmpeg sin `file=-`
+  cacheaba un array vacío). Borrado un core dump de 7 GB en la raíz. Vía «señales del pipeline para tiros» cerrada con estos
+  datos; palanca = spotter (cola_receta.sh pendiente de visto bueno).
+- **2026-12-09**: el usuario pide ejecutar lo pendiente si las dos GPU están libres y funcionales. Estado encontrado: la cola de
+  arquitectura del 06-12 murió a las 23:40 por la caída de la GPU 0 («Unknown Error»; CUDA no inicializaba en ningún contenedor hasta
+  reiniciar el host; `ARQ_x3dm` sin checkpoint) y `cola_receta.sh` nunca se lanzó. Comprobado: CUDA multiplica en las dos GPU, ninguna cola
+  viva. Cambios antes de lanzar: (1) `build_labels.py --anchors 7.30 --out <carpeta>` aplica las anclas por fuente medidas en la
+  radiografía (FOOTPASS por clase: pase +0,09 en vez de +0,17, tiro −0,08, conducción +0,05, centro +0,07, cabezazo +0,04, banda +0,03,
+  entrada/bloqueo +0,04; SoccerTrack +0,24 en vez de +0,15) → `datasets/spotter_tv/labels_anc/` con las 4 fuentes; `fase1_data.py` toma la
+  carpeta de `SPOTTER_TV_LABELS` y `train_fase1.py` la deja en `args.json`. (2) `cola_receta.sh` reordenada (2.ª semilla y afinado limpio
+  primero, luego las tres recetas) y con un noveno afinado `SNB_tv3_anc` (receta de `SNB_tv3`, anclas 7.30) que entrena mientras la GPU 1
+  ya puntúa los modelos hechos; comparado con `SNB_tv3` y `SNB_tv3_s1` separa «ancla» de «ruido entre semillas» sin tocar la comparación
+  de recetas (todas con las anclas 7.03). (3) `cola_0912.sh` encadena receta → `cola_arq.sh` → `cola_arq2.sh` y comprueba CUDA en las dos
+  GPU antes de cada cola. Pruebas de humo superadas: receta limpia (`SoccerNetBall_test` + `challenge1`, checkpoint de 49 MB, 11,5 GB de
+  VRAM) y `labels_anc` (desfases comprobados por clase). Lanzada a las 11:05; estimación ~17 h (receta) + 13 h (arquitectura) + 9 h
+  (25 fps), hasta el 11-12 por la mañana. Resultados en `output/spotter_tv/eval/` y `output/arquitectura/eval/`; STATUS común en
+  `output/spotter_tv/STATUS`. Pendiente al terminar: fichas 7.32 (receta y anclas: ganador con Middlesbrough ≥ 85,5, ¿entran las anclas?,
+  mAP@1 del limpio en Stoke + Reading frente a 58,9) y 7.31 (X3D − control), y medir los tiros del ganador en Vandalia y La Roca.
+- **2026-12-09**: balance en llano del estado amateur tras la semana (el afinado `SNB_tv3` gana al original en La Roca salvo en
+  tiros, donde producción con umbral aprendido sigue siendo lo mejor; los juveniles no comparan limpio por su verdad sesgada;
+  Vandalia es la cámara más difícil y el usuario acepta que sus tiros no condicionen el desarrollo). GPU: las dos responden
+  tras la caída del 06-12 pero la cola de arquitectura (`cola_arq_1gpu.sh`) no está corriendo; nada lanzado. **Informe Word**
+  pedido por el usuario con P / R / F1 y umbral de 6 spotters (T-DEED grande y pequeño, AdaSpot-b y -s, `SNB_tv3`, `SNB_pano1`)
+  en 8 conjuntos (4 TV + 4 verdades amateur), sin inferencia nueva: `scripts/benchmark/informe_metricas_docx.py` lee las
+  tablas de `output/radiografia/` y los `*_tv3.eval.json` de `output/eventos_amateur/` → `output/informes/informe_metricas_spotters_2026-12-09.docx`
+  (python-docx instalado en el contenedor; sin LibreOffice ni node en host ni contenedor, así que no se renderizó a imagen).
+- **2026-12-10 (noche) → 11** (rama `exp/eventos-amateur`; visto bueno del usuario para «toda la noche» de GPU): (1) `ARQ_x3dm25`
+  (X3D-M con tallo a 25 fps, `cola_arq2.sh`, DDP 2 GPU, 22:48 → 03:06, 48 min/época, 13,7 GB; OOM del `ColorJitter` arreglado en
+  `modelo.py`): mejor val en la época 1 y sobreajuste después; **en TV peor que a 12,5 fps** (63,5 / 70,7 frente a 67,2 / 74,2; control
+  65,6 / 73,7) y mejor en amateur (49 / 53 frente a 46 / 45); la eval TV de la cola salió vacía (función antigua en la instancia en
+  marcha) y se recalculó en CPU por la mañana. (2) Estudio de PAVE (informe arXiv 2606.28389, 2 páginas, sin código): TAAD → DST con
+  transformer por tracklet, atención por jugador, fondo 0,05 y ensemble de 4 con fusión por eventos y filtro de acuerdo (+4,2 en val).
+  Banco CPU en 5 tandas (`pave_ensemble*.sh`, `ensemble_eventos.py` con NMS suave vectorizado idéntico al de T-DEED): 24 ensembles y
+  ablaciones en TV, **ninguno sale del ruido** (mejor 86,9 / 82,5; las 9 variantes coinciden en 44 706 de 88 542 grupos); heterogéneos
+  con AdaSpot-b, producción, 200MF limpio y X3D-M tampoco (los miembros distintos son peores y bajan el F1). (3) Cola GPU de la mañana
+  (`cola_pave.sh`, 04:37 → 09:03): `SNB_tv5_bg05` (fondo 0,05) pierde 1,1 en TV (85,2 / 81,2) pero da el mejor umbral trasladado
+  Vandalia → La Roca (53 / 50 → 51 frente a 55 / 36 → 44 de `SNB_tv3`); ensembles hetC/hetD en amateur: F1 por partido igual (56-58 /
+  52-54), umbral trasladado 49, tiro por máximo 8 / 11 al 31-50 % en La Roca y 4 / 12 en Vandalia. Fichas 7.31 y 7.33 cerradas (7.32 ya
+  escrita), filas en §7, `pave_valoracion.md` §0 actualizado. Incidencias: `dx bash -c "cat > …"` sin `-i` deja ficheros vacíos (→
+  `dxi`); OOM del jitter de color a 25 fps. GPU libres desde las 09:03. Lectura para el usuario, en llano: tres vías medidas (receta,
+  arquitectura, PAVE) y ninguna supera a `SNB_tv3`; lo que ha servido (+16 FOOTPASS, +8 La Roca) no estaba en producción. **Decisión
+  del usuario (11-12)**: cerrar la semana por escrito (fichas + informe Word), llevar `SNB_tv3` al pipeline con tiro al máximo de los
+  dos modelos, y estudiar la homografía amateur y las velocidades de balón y jugadores en el frontend. Siguientes pasos en eventos
+  propuestos: unión de tiros con `SNB_pano1` (CPU), cámara virtual sobre La Roca (1-2 h GPU), datos amateur desde el editor de
+  eventos del backend; en TV solo quedaría preentrenar X3D-M en todo SN-BAS si el TFG lo pide.
+- **2026-12-11 (tarde)**: el usuario pide «meterle caña» y el orden propuesto: (1) unión de tiros con `SNB_pano1` (CPU): no entra, a igual
+  precisión no añade tiros en La Roca y en Vandalia cuesta 20 falsos (anexo en §7.33); (2) cámara virtual sobre La Roca: cerrada sin GPU al
+  ver los fotogramas (las dos cámaras amateur ya siguen el balón con zoom y cambian de posición; §7.34 §1); (3) carril homografía +
+  velocidades: medido que PnLCalib da el 6-10 % de fotogramas y que el 54 % de sus H «válidas» en La Roca son falsas sin que keypoints ni
+  reproyección lo delaten; nuevos `core/camera_motion.py` (anclas fiables por coherencia con el tracking + propagación con el movimiento de
+  cámara, validada: 1,3 m a 0-2 s, 2,3 m a 2-5 s; cobertura de La Roca 10 % → 34 % con 5 s) y `core/kinematics.py` (velocidad y distancia
+  suavizadas; v máx por tracklet mediana 6-7 m/s; el balón no sale), integrados en `main.py` (`HomographyConfig.propagate`/`kinematics`),
+  backend (`speed_mps`, estadísticas en `/tracklets`; 32 tests) y frontend (capas Speed y Minimap, panel con velocidad actual, distancia y
+  medias/máximas sobre el tramo cargado; sin `tsc`/`vitest` por falta de node). Tests Python 66 en verde. Ficha 7.34. Las fichas 7.28-7.29
+  describían mal las cámaras (La Roca no es fija ni alta; Vandalia no es una panorámica). Pendiente de decisión: partido de cámara fija
+  para medir la calibración manual; clases centro y libre directo en el pipeline.

@@ -168,7 +168,15 @@ class BallSpottingConfig:
 
     repo_dir: Path = PROJECT_ROOT / "models" / "tdeed" / "T-DEED"
     checkpoints_dir: Path = PROJECT_ROOT / "models" / "tdeed"
-    model_name: str = "SoccerNetBall_challenge2"
+    # Modelo de las acciones de balón: challenge2 afinado con FOOTPASS + SN-BAS + SoccerTrack (fase 1, §7.25; FOOTPASS val
+    # F1 82,3 frente a 65,9 de challenge2, La Roca 52 frente a 44). Pesos en models/tdeed/SNB_tv3/ (docs/uso/spotter_tv.md).
+    model_name: str = "SNB_tv3"
+    # Segundo modelo: pone la cabeza SoccerNet-v2 (córner, falta...; la fase 1 no la entrena) y, para las clases de
+    # max_merge_labels, su curva se funde con la de model_name por máximo fila a fila (§7.33: el tiro por máximo une lo que
+    # ve cada spotter, La Roca 7-8 / 11 frente a 5 / 11 y 2 / 11 por separado; la media se los come). "" o igual a
+    # model_name = un solo modelo. Caché fundida: <vídeo>.tdeed.<model_name>+<event_model_name>.npz (dos pasadas de T-DEED).
+    event_model_name: str = "SoccerNetBall_challenge2"
+    max_merge_labels: tuple[str, ...] = ("SHOT",)
     event_source: str = "tdeed"             # "tdeed" | "mixed" | "vjepa2"
     # (evento, umbral, nms_s): evento = clave de core.ball_spotting.EVENT_SOURCES. Los de la cabeza
     # SoccerNet, al máximo F1 a ±3 s en 10 partidos de entrenamiento de SoccerNet-v2 (F1 entre paréntesis;
@@ -275,6 +283,19 @@ class HomographyConfig:
     # Dimensiones canónicas del campo (estándar FIFA / SoccerNet-Calibration)
     pitch_length_m: float = 105.0
     pitch_width_m: float = 68.0
+
+    # Propagación con el movimiento de cámara (core/camera_motion.py; cámaras amateur que panean y hacen zoom, §7.34).
+    # Solo las H del modelo que dejan dentro del campo a >= trusted_min_inside de los jugadores (con >= trusted_min_players)
+    # sirven de ancla: en La Roca el 54 % de las H «válidas» son falsas y ni los keypoints ni la reproyección lo delatan.
+    # De cada ancla se propaga hasta propagate_max_gap_s (error mediano medido en La Roca: ~1 m a 2 s, ~2,5 m a 5 s).
+    # Coste: solo CPU, ~0,25x tiempo real a 1080p. Caché <vídeo>.homography_prop.jsonl junto al vídeo.
+    propagate: bool = True
+    propagate_max_gap_s: float = 5.0
+    trusted_min_players: int = 3
+    trusted_min_inside: float = 0.9
+    # Velocidad y distancia por jugador y balón (core/kinematics.py): player_stats.json en --output-dir y speed_mps en
+    # cada track y balón de tracks_2d.jsonl (None donde no se puede calcular).
+    kinematics: bool = True
 
 
 @dataclass(frozen=True)

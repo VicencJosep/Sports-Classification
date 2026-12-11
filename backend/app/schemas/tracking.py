@@ -14,6 +14,7 @@ class PersonDetection(BaseModel):
     role: str                       # player | goalkeeper | referee | other
     jersey: int | None
     field_xy: Point | None          # metros, origen en la esquina, campo 105 x 68
+    speed_mps: float | None = None  # m/s en el plano del campo, suavizada (core/kinematics.py); None si no se pudo
 
 
 class BallDetection(BaseModel):
@@ -21,6 +22,7 @@ class BallDetection(BaseModel):
     center: Point
     confidence: float
     field_xy: Point | None          # proyectado suponiendo balón en el suelo
+    speed_mps: float | None = None  # m/s sobre el suelo; aproximado cuando el balón va por el aire
 
 
 class TrackingFrame(BaseModel):

@@ -67,6 +67,10 @@ metros (origen en una esquina, campo 105 × 68); etiquetas en snake_case (`kick_
 
 No hay `/players` ni `/statistics`: el pipeline no tiene identidad de jugador (solo tracklets) ni calcula métricas.
 
+Desde el 2026-12-11 cada persona y el balón de `/tracking` llevan `speed_mps` (m/s en el plano del campo, suavizada por
+`core/kinematics.py`; `null` donde no hubo calibración) y cada tracklet de `/tracklets` lleva `distance_m`, `avg_speed_mps`,
+`max_speed_mps` y `seconds_with_position` (de `player_stats.json`; `null` si el pipeline no lo produjo).
+
 ## Almacenamiento (`backend/storage/`, fuera de git)
 
 ```

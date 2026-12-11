@@ -28,6 +28,10 @@ def _xy(value, decimals: int = _PX_DECIMALS) -> tuple[float, float] | None:
     return (round(float(value[0]), decimals), round(float(value[1]), decimals))
 
 
+def _speed(value) -> float | None:
+    return None if value is None else round(float(value), 1)
+
+
 def _box(value) -> tuple[float, ...]:
     return tuple(round(float(v), _PX_DECIMALS) for v in value)
 
@@ -43,6 +47,7 @@ def to_tracking_frame(record: dict, possessor_tracker_id: int | None = None) -> 
                 role=t["role"] if t.get("role") in _ROLES else "other",
                 jersey=int(t["jersey"]) if isinstance(t.get("jersey"), int) else None,
                 field_xy=_xy(t.get("field_xy"), _FIELD_DECIMALS),
+                speed_mps=_speed(t.get("speed_mps")),
             )
             for t in record.get("tracks", [])
         ]
@@ -53,6 +58,7 @@ def to_tracking_frame(record: dict, possessor_tracker_id: int | None = None) -> 
                 center=_xy(ball_raw["center_xy"]),
                 confidence=round(float(ball_raw["confidence"]), _CONFIDENCE_DECIMALS),
                 field_xy=_xy(ball_raw.get("field_xy"), _FIELD_DECIMALS),
+                speed_mps=_speed(ball_raw.get("speed_mps")),
             )
             if ball_raw
             else None

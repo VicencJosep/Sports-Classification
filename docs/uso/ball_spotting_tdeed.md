@@ -17,9 +17,18 @@ gdown 1uCWam8EhAXt3z6QQAfhRfzHITUcml438 -O models/tdeed/SoccerNetBall_challenge2
 gdown 1b7REo4_Cota8SWPSmtdSEfbVNXNgziX6 -O models/tdeed/SoccerNetBall_test/checkpoint_best.pt
 ```
 
-`SoccerNetBall_challenge2` (RegNetY-800MF, entrenado con 6 de los 7 partidos EFL) es el de
-producción (`config.BallSpottingConfig.model_name`). `SoccerNetBall_test` (RegNetY-200MF, split
-train) solo sirve para evaluar limpio en Middlesbrough, Stoke y Reading.
+**Modelos de producción (desde el 2026-12-11)**: las acciones de balón salen de `SNB_tv3`
+(`config.BallSpottingConfig.model_name`): `challenge2` afinado con FOOTPASS + SN-BAS + SoccerTrack (fase 1, §7.25;
+FOOTPASS val F1 82,3 frente a 65,9 de `challenge2`, La Roca 52 frente a 44). Sus pesos se entrenan aquí
+(`models/tdeed/SNB_tv3/`, `scripts/spotter_tv/train_fase1.py`, ver `docs/uso/spotter_tv.md`), no se descargan.
+`SoccerNetBall_challenge2` (RegNetY-800MF, 6 de los 7 partidos EFL) sigue como `event_model_name`: pone la cabeza
+SoccerNet-v2 (córner, falta…, que la fase 1 no entrena) y, para las clases de `max_merge_labels` (`SHOT`), su curva se
+funde con la de `SNB_tv3` por máximo fila a fila (§7.33: une los tiros que ve cada uno; La Roca 7-8 / 11 frente a 5 / 11
+y 2 / 11 por separado). `main.py` calcula las dos cachés (`<vídeo>.tdeed.SNB_tv3.npz` y
+`<vídeo>.tdeed.SoccerNetBall_challenge2.npz`, una pasada de T-DEED cada una) y escribe la fundida
+`<vídeo>.tdeed.SNB_tv3+SoccerNetBall_challenge2.npz`, que es la que leen el análisis, `scripts/respot_telemetry.py` y los
+highlights (`core.ball_spotting.ensure_pipeline_scores`; con cachés ya hechas, `compute=False` solo funde, sin GPU).
+`SoccerNetBall_test` (RegNetY-200MF, split train) solo sirve para evaluar limpio en Middlesbrough, Stoke y Reading.
 
 ### Uso
 

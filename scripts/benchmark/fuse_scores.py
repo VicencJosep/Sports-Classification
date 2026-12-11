@@ -99,7 +99,10 @@ def main() -> None:
     ap.add_argument("--per-class", action="store_true", help="Con --tune: un peso por clase")
     ap.add_argument("--step", type=float, default=0.1, help="Paso del barrido de pesos")
     ap.add_argument("--mode", default="mean", choices=["mean", "geo"], help="Media aritmética o geométrica")
-    ap.add_argument("--datasets", nargs="+", default=["val", "test", "pcbas"], help="Dónde escribir la caché fusionada")
+    ap.add_argument("--datasets", nargs="*", default=["val", "test", "pcbas"], help="Dónde escribir la caché fusionada")
+    ap.add_argument("--videos", nargs="*", default=[], help="vídeos sueltos además de --datasets (p. ej. los amateur)")
+    ap.add_argument("--smooth-sigma", type=float, default=0.0, help="suavizado gaussiano de cada curva de clase antes de "
+                    "escribir (sigma en filas a 12,5 fps; PCBAS-6 de SoccerNet 2026 lo usa antes de decodificar). 0 = no")
     args = ap.parse_args()
 
     out_dir = OUT_ROOT / args.name
@@ -112,11 +115,16 @@ def main() -> None:
     (out_dir / "fusion.json").write_text(json.dumps({
         "models": args.models, "mode": args.mode, "tuned_on": "efl/val" if args.tune else None,
         "weights": {c: [round(float(x), 3) for x in W[:, j]] for j, c in enumerate(tdeed_eval_classes())}}, indent=1))
-    for ds in args.datasets:
-        for game, stem in (pcbas_games("val") if ds == "pcbas" else efl_games(ds)):
-            sc = [read_scores(stem.with_name(f"{stem.name}.tdeed.{m}.npz")) for m in args.models]
-            probs, names = fuse(sc, W, args.mode)
-            print(f"{ds}: {write_cache(stem, args.name, probs, names, sc[0].stride, sc[0].fps)}")
+    jobs = [(ds, stem) for ds in args.datasets for _, stem in (pcbas_games("val") if ds == "pcbas" else efl_games(ds))]
+    jobs += [("video", Path(v).with_suffix("")) for v in args.videos]
+    for ds, stem in jobs:
+        sc = [read_scores(stem.with_name(f"{stem.name}.tdeed.{m}.npz")) for m in args.models]
+        probs, names = fuse(sc, W, args.mode)
+        if args.smooth_sigma > 0:
+            from scipy.ndimage import gaussian_filter1d
+            probs[:, 1:] = gaussian_filter1d(probs[:, 1:], args.smooth_sigma, axis=0, mode="nearest")
+            probs[:, 0] = np.clip(1 - probs[:, 1:].sum(1), 0, 1)
+        print(f"{ds}: {write_cache(stem, args.name, probs, names, sc[0].stride, sc[0].fps)}")
 
 
 if __name__ == "__main__":

@@ -72,6 +72,24 @@ _CONFIG_OF: dict[str, str] = {
     # Afinado en la cámara virtual de SoccerTrack v2 a partir de challenge2 (misma arquitectura). Solo para
     # benchmarks (scripts/benchmark/); no es el modelo de producción.
     "SNB_pano1": "SoccerNetBall_challenge2",
+    # Fase 1 (scripts/spotter_tv/train_fase1.py): challenge2 afinado con SN-BAS + SoccerNet-v2 + FOOTPASS + SoccerTrack v2
+    # y pérdida de conjunto; misma arquitectura.
+    "SNB_tv1": "SoccerNetBall_challenge2",
+    # Variantes de SNB_tv1: backbone congelado (b); lr 3e-5 y más SN-BAS en la mezcla contra la regresión en EFL (c).
+    "SNB_tv1b": "SoccerNetBall_challenge2",
+    "SNB_tv1c": "SoccerNetBall_challenge2",
+    # Ablación de la receta de SNB_tv1: sin FOOTPASS y sin SoccerNet-v2 (¿qué fuente cuesta la regresión en EFL?).
+    "SNB_tv1_nofp": "SoccerNetBall_challenge2",
+    "SNB_tv1_nosn": "SoccerNetBall_challenge2",
+    # Con el preprocesado del entrenador corregido (cv2.resize como la inferencia): receta de SNB_tv1_nosn y solo SN-BAS.
+    "SNB_tv2": "SoccerNetBall_challenge2",
+    "SNB_tv2_bas": "SoccerNetBall_challenge2",
+    # Con el signo del desplazamiento corregido (04-12): control solo SN-BAS y receta sin SoccerNet-v2. SNB_tv3 es el
+    # modelo de acciones de producción desde el 2026-12-11 (config.BallSpottingConfig.model_name; §7.25, §7.33).
+    "SNB_tv3": "SoccerNetBall_challenge2",
+    "SNB_tv3_bas": "SoccerNetBall_challenge2",
+    # Igual que SNB_tv3 con 6 épocas (DDP, 04-12).
+    "SNB_tv3L": "SoccerNetBall_challenge2",
 }
 
 # Geometría con la que se entrenó T-DEED en SoccerNet Ball: frames a 796x448,
@@ -166,6 +184,91 @@ def cache_has_event_head(cache_path: Path | str) -> bool:
         return "probs_sn" in z.files
 
 
+def write_scores(cache_path: Path | str, scores: SpotScores) -> Path:
+    """Escribe una caché de puntuaciones (float16, mismas claves que ``TDEEDSpotter.ensure_scores``)
+    a un temporal y renombra al acabar, así que una escritura interrumpida no deja una caché a medias."""
+    cache_path = Path(cache_path)
+    extra = {} if scores.sn_probs is None else {
+        "probs_sn": scores.sn_probs.astype(np.float16), "classes_sn": np.array(scores.sn_classes),
+    }
+    tmp_path = cache_path.with_name(cache_path.stem + ".tmp.npz")
+    np.savez(tmp_path, probs=scores.probs.astype(np.float16), classes=np.array(scores.classes),
+             stride=scores.stride, fps=scores.fps, **extra)
+    tmp_path.rename(cache_path)
+    return cache_path
+
+
+def merge_scores(primary: SpotScores, secondary: SpotScores, max_labels: Sequence[str] = ("SHOT",)) -> SpotScores:
+    """Puntuaciones del pipeline a partir de dos modelos del mismo vídeo: las acciones de balón de ``primary``
+    (el modelo afinado, ``config.BallSpottingConfig.model_name``), la cabeza SoccerNet-v2 de ``secondary``
+    (``challenge2``: la fase 1 no entrena esa cabeza) y, para cada clase de ``max_labels``, el máximo fila a fila
+    de los dos. Medido en §7.33: el tiro por máximo une lo que ve cada spotter (La Roca 7-8 / 11 frente a 5 / 11
+    de producción y 2 / 11 de ``SNB_tv3`` por separado); la media, en cambio, se los come. Si las dos cachés
+    difieren en alguna fila (redondeo del último clip) se recorta a la más corta."""
+    if primary.stride != secondary.stride or abs(primary.fps - secondary.fps) > 1e-3:
+        raise ValueError(f"Cachés de vídeos distintos: paso {primary.stride}/{secondary.stride}, "
+                         f"fps {primary.fps}/{secondary.fps}")
+    n = min(len(primary.probs), len(secondary.probs))
+    if abs(len(primary.probs) - len(secondary.probs)) > 2:
+        logger.warning("Las cachés difieren en %d filas: se recorta a %d",
+                       abs(len(primary.probs) - len(secondary.probs)), n)
+    probs = np.array(primary.probs[:n], dtype=np.float32)
+    for label in max_labels:
+        if label not in primary.classes or label not in secondary.classes:
+            raise KeyError(f"Clase {label} ausente en una de las dos cachés")
+        i, j = primary.classes.index(label), secondary.classes.index(label)
+        probs[:, i] = np.maximum(probs[:, i], secondary.probs[:n, j].astype(np.float32))
+    if secondary.sn_probs is not None:
+        sn_probs, sn_classes = secondary.sn_probs[:n], secondary.sn_classes
+    else:
+        sn_probs = None if primary.sn_probs is None else primary.sn_probs[:n]
+        sn_classes = primary.sn_classes
+    return SpotScores(probs=probs, classes=primary.classes, stride=primary.stride, fps=primary.fps,
+                      sn_probs=sn_probs, sn_classes=sn_classes)
+
+
+def pipeline_cache_tag(spot_cfg) -> str:
+    """``SNB_tv3+SoccerNetBall_challenge2`` (caché fundida) o el nombre del modelo si solo hay uno."""
+    second = getattr(spot_cfg, "event_model_name", "") or ""
+    if not second or second == spot_cfg.model_name:
+        return spot_cfg.model_name
+    return f"{spot_cfg.model_name}+{second}"
+
+
+def pipeline_scores_path(source_video: Path | str, spot_cfg) -> Path:
+    """Caché que lee el pipeline (``config.BallSpottingConfig``): la fundida de los dos modelos o la del único."""
+    return scores_cache_path(Path(source_video), pipeline_cache_tag(spot_cfg))
+
+
+def ensure_pipeline_scores(source_video: Path | str, spot_cfg, compute: bool = True) -> Path:
+    """Devuelve la caché que usa el pipeline, calculándola si hace falta: la de cada modelo
+    (``model_name`` y ``event_model_name``, uno detrás de otro liberando la VRAM) y la fundida con
+    ``merge_scores`` (``max_merge_labels``). Con ``compute=False`` solo funde cachés ya existentes
+    (scripts de CPU) y lanza ``FileNotFoundError`` si falta alguna."""
+    source_video = Path(source_video)
+    target = pipeline_scores_path(source_video, spot_cfg)
+    if target.exists() and cache_has_event_head(target):
+        return target
+    tag = pipeline_cache_tag(spot_cfg)
+    members = tag.split("+")
+    paths: list[Path] = []
+    for name in members:
+        path = scores_cache_path(source_video, name)
+        if not path.exists() or not cache_has_event_head(path):
+            if not compute:
+                raise FileNotFoundError(f"Falta la caché {path}")
+            spotter = TDEEDSpotter(name, spot_cfg.repo_dir, spot_cfg.checkpoints_dir)
+            spotter.ensure_scores(source_video, path)
+            spotter.release()
+        paths.append(path)
+    if len(paths) == 1:
+        return paths[0]
+    merged = merge_scores(read_scores(paths[0]), read_scores(paths[1]), tuple(spot_cfg.max_merge_labels))
+    write_scores(target, merged)
+    logger.info("Caché fundida de T-DEED (%s; máximo en %s): %s", tag, list(spot_cfg.max_merge_labels), target.name)
+    return target
+
+
 def spot(
     scores: SpotScores,
     label: str | Sequence[str],
@@ -236,7 +339,12 @@ class TDEEDSpotter:
         if not checkpoint.exists():
             raise FileNotFoundError(f"Checkpoint de T-DEED no encontrado: {checkpoint}")
         if model_name not in _CONFIG_OF:
-            raise ValueError(f"Modelo T-DEED desconocido: {model_name} (conocidos: {sorted(_CONFIG_OF)})")
+            # Afinados de la fase 1 (scripts/spotter_tv/train_fase1.py): la arquitectura está en su args.json
+            # («config»; si falta, es un afinado antiguo de challenge2).
+            args_json = Path(checkpoints_dir) / model_name / "args.json"
+            if not args_json.exists():
+                raise ValueError(f"Modelo T-DEED desconocido: {model_name} (conocidos: {sorted(_CONFIG_OF)})")
+            _CONFIG_OF[model_name] = json.loads(args_json.read_text()).get("config", "SoccerNetBall_challenge2")
 
         self.model_name = model_name
         self._torch = torch
@@ -263,7 +371,7 @@ class TDEEDSpotter:
             n_classes = [len(classes) + 1, len(pretrain_classes) + 1]
             self._model._model.update_pred_head(n_classes)
             self._model._num_classes = int(np.sum(n_classes))
-            self._model.load(torch.load(checkpoint))
+            self._model.load(torch.load(checkpoint, map_location="cpu"))
 
         self.classes: tuple[str, ...] = (BACKGROUND,) + tuple(
             name for name, _ in sorted(classes.items(), key=lambda kv: kv[1])
@@ -272,17 +380,26 @@ class TDEEDSpotter:
             name for name, _ in sorted(pretrain_classes.items(), key=lambda kv: kv[1])
         )
         self._clip_len: int = cfg["clip_len"]
-        self._batch_size: int = cfg["batch_size"]
+        # TDEED_BATCH_SIZE=1 baja el pico de memoria a la mitad (dos trabajos por GPU de 16 GB); no cambia la salida
+        self._batch_size: int = int(os.environ.get("TDEED_BATCH_SIZE", cfg["batch_size"]))
 
-    def ensure_scores(self, source_video: Path | str, cache_path: Optional[Path] = None) -> Path:
+    def ensure_scores(self, source_video: Path | str, cache_path: Optional[Path] = None,
+                      adapt_bn: bool = False, adapt_bn_clips: int = 150) -> Path:
         """Calcula (si no existe) la caché de probabilidades de ``source_video``
         y devuelve su ruta. Escribe a un temporal y renombra al acabar, así que
-        una pasada interrumpida no deja una caché a medias."""
+        una pasada interrumpida no deja una caché a medias.
+
+        ``adapt_bn`` (AdaBN): antes de puntuar recalcula las estadísticas de las
+        BatchNorm con ``adapt_bn_clips`` clips repartidos por el propio vídeo
+        (sin etiquetas ni gradientes) y las restaura al terminar; la caché lleva
+        el sufijo ``_adabn``. Es la adaptación de dominio más barata: en AdaSpot
+        reflotó la confianza en amateur (§7.17, §7.19)."""
         import cv2
         from torch.utils.data import DataLoader
 
         source_video = Path(source_video)
-        cache_path = Path(cache_path) if cache_path else scores_cache_path(source_video, self.model_name)
+        tag = self.model_name + ("_adabn" if adapt_bn else "")
+        cache_path = Path(cache_path) if cache_path else scores_cache_path(source_video, tag)
         if cache_path.exists():
             if cache_has_event_head(cache_path):
                 logger.info("Caché de T-DEED encontrada: %s", cache_path.name)
@@ -306,26 +423,29 @@ class TDEEDSpotter:
         acc = [np.zeros((n, k), np.float32) for k in heads]
         support = np.zeros(n, np.int32)
 
+        bn_backup = self._adapt_bn(dataset, adapt_bn_clips) if adapt_bn else None
         logger.info("T-DEED: escaneando %s (%d frames, dos cabezas) ...", source_video.name, dataset._video_len)
         started = time.perf_counter()
-        for frames, starts in loader:
-            batch_heads = self._predict_heads(frames)
-            for i, start in enumerate(starts.tolist()):
-                lo = -start if start < 0 else 0  # relleno inicial del dataset
-                s0 = max(start, 0)
-                end = min(s0 + batch_heads[0].shape[1] - lo, n)
-                for h in range(2):
-                    acc[h][s0:end] += batch_heads[h][i][lo: lo + end - s0]
-                support[s0:end] += 1
+        try:
+            for frames, starts in loader:
+                batch_heads = self._predict_heads(frames)
+                for i, start in enumerate(starts.tolist()):
+                    lo = -start if start < 0 else 0  # relleno inicial del dataset
+                    s0 = max(start, 0)
+                    end = min(s0 + batch_heads[0].shape[1] - lo, n)
+                    for h in range(2):
+                        acc[h][s0:end] += batch_heads[h][i][lo: lo + end - s0]
+                    support[s0:end] += 1
+        finally:
+            if bn_backup:
+                self._restore_bn(bn_backup)
         div = np.maximum(support, 1)[:, None]
         logger.info("T-DEED: %s escaneado en %.0fs", source_video.name, time.perf_counter() - started)
 
-        tmp_path = cache_path.with_name(cache_path.stem + ".tmp.npz")
-        np.savez(tmp_path, probs=(acc[0] / div).astype(np.float16), classes=np.array(self.classes),
-                 probs_sn=(acc[1] / div).astype(np.float16), classes_sn=np.array(self.sn_classes),
-                 stride=STRIDE, fps=fps)
-        tmp_path.rename(cache_path)
-        return cache_path
+        return write_scores(cache_path, SpotScores(
+            probs=acc[0] / div, classes=tuple(self.classes), stride=STRIDE, fps=fps,
+            sn_probs=acc[1] / div, sn_classes=tuple(self.sn_classes),
+        ))
 
     def _predict_heads(self, frames) -> list[np.ndarray]:
         """Softmax de cada cabeza y recolocación temporal con el desplazamiento
@@ -358,6 +478,71 @@ class TDEEDSpotter:
             out.append(agg.cpu().numpy())
         return out
 
+    def _bn_modules(self) -> list:
+        torch = self._torch
+        return [m for m in self._model._model.modules() if isinstance(m, torch.nn.modules.batchnorm._BatchNorm)]
+
+    def _adapt_bn(self, dataset, n_clips: int) -> dict:
+        """AdaBN como en ``scripts/benchmark/adaspot_scores.adapt_bn``: pone a cero las
+        estadísticas de todas las BatchNorm (2D del backbone y 3D de los módulos
+        temporales) y las recalcula en modo entrenamiento, sin gradientes y con media
+        acumulada (``momentum=None``), sobre ``n_clips`` clips repartidos uniformemente
+        por el vídeo (AdaSpot usaba los primeros; repartirlos cubre las dos partes y
+        los cambios de luz). Devuelve la copia de las estadísticas originales."""
+        torch = self._torch
+
+        bns = self._bn_modules()
+        if not bns:
+            logger.warning("AdaBN: el modelo no tiene BatchNorm; no se adapta nada")
+            return {}
+        backup = {id(m): (m.running_mean.clone(), m.running_var.clone(), m.num_batches_tracked.clone(), m.momentum)
+                  for m in bns}
+        for m in bns:
+            m.reset_running_stats()
+            m.momentum = None
+        net = self._model._model
+        net.train()
+        for m in net.modules():
+            if isinstance(m, torch.nn.Dropout):
+                m.eval()
+        # El dataset de inferencia es iterable (lee el vídeo en orden, sin longitud): se recorre entero y se pasa al
+        # modelo uno de cada ``every`` clips, de modo que la muestra cubre todo el partido.
+        hop = max(1, dataset._overlap_len)                    # en el repo, _overlap_len = paso entre clips
+        n_total = max(1, (dataset._video_len // STRIDE) // hop)
+        every = max(1, n_total // max(1, n_clips))
+        started, used, batch = time.perf_counter(), 0, []
+
+        def forward(clips: list) -> None:
+            net(torch.stack(clips).to(self._model.device).float(), inference=True)
+
+        with torch.no_grad(), torch.amp.autocast("cuda"):
+            for k, (frames, _) in enumerate(dataset):
+                if k % every:
+                    continue
+                batch.append(frames)
+                used += 1
+                if len(batch) == self._batch_size:
+                    forward(batch)
+                    batch = []
+                if used >= n_clips:
+                    break
+            if batch:
+                forward(batch)
+        net.eval()
+        logger.info("AdaBN: %d BatchNorm recalculadas con %d clips (1 de cada %d) en %.0fs", len(bns), used, every,
+                    time.perf_counter() - started)
+        return backup
+
+    def _restore_bn(self, backup: dict) -> None:
+        """Deja el modelo como estaba para el siguiente vídeo (las estadísticas adaptadas son de ese vídeo)."""
+        with self._torch.no_grad():
+            for m in self._bn_modules():
+                mean, var, n, momentum = backup[id(m)]
+                m.running_mean.copy_(mean)
+                m.running_var.copy_(var)
+                m.num_batches_tracked.copy_(n)
+                m.momentum = momentum
+
     def release(self) -> None:
         """Libera la VRAM del modelo (el resto del pipeline la necesita)."""
         self._model = None
@@ -376,12 +561,16 @@ def main() -> None:
     parser.add_argument("--min-score", type=float, default=0.3)
     parser.add_argument("--nms-s", type=float, default=4.0)
     parser.add_argument("--output", type=Path, default=None, help="JSON de salida (si no, solo stdout)")
+    parser.add_argument("--adapt-bn", action="store_true",
+                        help="AdaBN: recalcula las BatchNorm con clips del propio vídeo antes de puntuar (caché _adabn)")
+    parser.add_argument("--adapt-bn-clips", type=int, default=150, help="clips repartidos por el vídeo para AdaBN")
     args = parser.parse_args()
 
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
-    cache_path = scores_cache_path(args.source, args.model)
+    cache_path = scores_cache_path(args.source, args.model + ("_adabn" if args.adapt_bn else ""))
     if not cache_path.exists():
-        TDEEDSpotter(model_name=args.model).ensure_scores(args.source)
+        TDEEDSpotter(model_name=args.model).ensure_scores(args.source, adapt_bn=args.adapt_bn,
+                                                           adapt_bn_clips=args.adapt_bn_clips)
     scores = read_scores(cache_path)
 
     events = []

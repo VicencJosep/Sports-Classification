@@ -133,6 +133,10 @@ def _run_homography(
 
     La caché cara (``<video>.homography.jsonl``) se guarda junto al vídeo, como
     tracks/possession; ``tracks_2d.jsonl`` es entregable y va a --output-dir.
+    Con ``cfg.homography.propagate`` las H del modelo se filtran por coherencia
+    con el tracking y se propagan con el movimiento de cámara
+    (``core.camera_motion``, caché ``<video>.homography_prop.jsonl``); con
+    ``kinematics`` se añaden ``speed_mps`` y ``player_stats.json``.
     """
     if args.skip_homography:
         return None
@@ -151,6 +155,20 @@ def _run_homography(
     tracks_2d_path = output_dir / "tracks_2d.jsonl"
     project_tracks(tracks_path, homography_path, tracks_2d_path,
                    max_gap_frames=hcfg.max_gap_frames)
+    if hcfg.propagate:
+        from core.camera_motion import propagate, trusted_frames
+
+        prop_path = source_video.with_suffix(".homography_prop.jsonl")
+        if not prop_path.exists():
+            trusted = trusted_frames(tracks_2d_path, homography_path,
+                                     hcfg.trusted_min_players, hcfg.trusted_min_inside)
+            logger.info("Homografía: %d anclas fiables; propagando hasta %.0f s", len(trusted), hcfg.propagate_max_gap_s)
+            propagate(source_video, homography_path, prop_path, hcfg.propagate_max_gap_s, trusted=trusted)
+        project_tracks(tracks_path, prop_path, tracks_2d_path, max_gap_frames=hcfg.max_gap_frames)
+    if hcfg.kinematics:
+        from core.kinematics import compute_kinematics
+
+        compute_kinematics(tracks_2d_path, video_fps(source_video), output_dir / "player_stats.json", rewrite=True)
 
     if args.radar:
         teams_path = output_dir / "teams.json"
@@ -284,9 +302,10 @@ def _run_publish(
 
 def _build_spot_kwargs(args: argparse.Namespace, cfg: config.PipelineConfig) -> dict:
     """Argumentos de T-DEED para ``analyze_full_match`` (vacío si no se usa).
-    Calcula la caché de probabilidades del vídeo si no existe (o si es
-    anterior a la cabeza de eventos) y libera el modelo antes de volver: el
-    resto del pipeline necesita esa VRAM. Los umbrales son automáticos por
+    Calcula las cachés de probabilidades del vídeo si no existen (la del
+    modelo de acciones y la del de eventos, fundidas por
+    ``core.ball_spotting.ensure_pipeline_scores``) y libera cada modelo antes
+    de volver: el resto del pipeline necesita esa VRAM. Los umbrales son automáticos por
     partido salvo ``--thresholds fixed`` (ver
     ``analytics.engine.calibrate_spot_thresholds``)."""
     spot_cfg = cfg.ball_spotting
@@ -301,15 +320,9 @@ def _build_spot_kwargs(args: argparse.Namespace, cfg: config.PipelineConfig) -> 
         return {}
 
     from analytics.engine import calibrate_spot_thresholds, fixed_spot_thresholds
-    from core.ball_spotting import TDEEDSpotter, cache_has_event_head, read_scores, scores_cache_path
+    from core.ball_spotting import ensure_pipeline_scores, read_scores
 
-    cache_path = scores_cache_path(args.source, spot_cfg.model_name)
-    if not cache_path.exists() or not cache_has_event_head(cache_path):
-        spotter = TDEEDSpotter(spot_cfg.model_name, spot_cfg.repo_dir, spot_cfg.checkpoints_dir)
-        spotter.ensure_scores(args.source, cache_path)
-        spotter.release()
-
-    scores = read_scores(cache_path)
+    scores = read_scores(ensure_pipeline_scores(args.source, spot_cfg))
     if spot_cfg.auto_thresholds:
         thresholds = calibrate_spot_thresholds(scores, spot_cfg, event_labels)
     else:
