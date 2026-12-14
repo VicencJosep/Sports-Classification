@@ -20,7 +20,7 @@ from docx.shared import Cm, Pt, RGBColor
 RAIZ = Path(__file__).resolve().parents[2]
 RADIO = RAIZ / "output/radiografia"
 AMATEUR = RAIZ / "output/eventos_amateur"
-SALIDA = RAIZ / "output/informes/informe_metricas_spotters_2026-12-09.docx"
+SALIDA = RAIZ / "output/informes/informe_metricas_spotters_2026-12-12.docx"
 
 MODELOS = [  # (clave en la radiografía / JSON, nombre corto, nombre largo)
     ("SoccerNetBall_challenge2", "T-DEED grande", "T-DEED grande (`SoccerNetBall_challenge2`, producción)"),
@@ -225,9 +225,10 @@ def main():
         setattr(sec, lado, Cm(1.5))
 
     doc.add_heading("Métricas de los detectores de eventos: recopilación", level=0)
-    parrafo(doc, "Sports-Classification · 9 de diciembre de 2026 · Precisión, recall y F1 de seis modelos en cuatro conjuntos "
-                 "públicos de TV y cuatro verdades amateur propias. Recopilación de cifras ya medidas; no se ha lanzado ninguna "
-                 "inferencia nueva para este informe.", tam=10, cursiva=True)
+    parrafo(doc, "Sports-Classification · 9 de diciembre de 2026, actualizado el 12 · Precisión, recall y F1 de seis modelos en cuatro "
+                 "conjuntos públicos de TV y cuatro verdades amateur propias. Recopilación de cifras ya medidas; el 12-12 se añadió "
+                 "SNB_tv3 en Stoke + Reading y en SoccerTrack v2" + (" y SNB_pano1 en SoccerTrack v2" if "SNB_pano1" in datos["st2"][1]
+                 else "") + " (cachés nuevas, mismo protocolo que los demás).", tam=10, cursiva=True)
 
     # ------------------------------------------------------------------ 1. alcance y clases
     doc.add_heading("1. Alcance y clases valoradas", level=1)
@@ -449,7 +450,9 @@ def main():
     # ------------------------------------------------------------------ 8. fuentes
     doc.add_heading("8. Fuentes de las cifras", level=1)
     vinetas(doc, [
-        "output/radiografia/<conjunto>/<conjunto>.md (§1 y §2), generados por scripts/benchmark/radiografia.py el 06-12-2026; "
+        "output/radiografia/<conjunto>/<conjunto>.md (§1 y §2), generados por scripts/benchmark/radiografia.py el 06-12-2026 "
+        "(efl_test y st2 rehechos el 12-12-2026 al añadir SNB_tv3, y st2 otra vez al añadir SNB_pano1; las cifras de los demás "
+        "modelos no cambian); "
         "resumen en docs/comparativa_benchmark/7.30_radiografia_spotters.md.",
         "output/eventos_amateur/{vandalia,la_roca,mallorca,espanyol}_tv3.eval.json (umbral cruzado y trasladado), generados por "
         "scripts/benchmark/eval_gt_prf.py; resumen en docs/comparativa_benchmark/7.26_fase1_en_amateur.md.",

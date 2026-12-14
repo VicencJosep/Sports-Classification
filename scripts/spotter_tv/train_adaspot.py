@@ -118,6 +118,8 @@ def main() -> None:
     ap.add_argument("--init", default=None, help="checkpoint inicial (por defecto el de --base)")
     ap.add_argument("--sources", nargs="+", default=["snbas", "footpass", "soccertrack"])
     ap.add_argument("--mix", default="footpass=0.5,snbas=0.33,soccertrack=0.17")
+    ap.add_argument("--val-sources", nargs="+", default=None,
+                    help="fuentes de validación (por defecto las de --sources); p. ej. sin snv2 para elegir el checkpoint igual que sin él")
     ap.add_argument("--p-event", type=float, default=0.6)
     ap.add_argument("--radi", type=int, default=0, help="fotogramas positivos a cada lado del evento (AdaSpot: 0)")
     ap.add_argument("--epochs", type=int, default=6)
@@ -152,7 +154,7 @@ def main() -> None:
 
     t0 = time.time()
     train_c = Corpus(a.sources, {"train"})
-    val_c = Corpus(a.sources, {"valid"})
+    val_c = Corpus(a.val_sources or a.sources, {"valid"})
     if main_proc:
         log(f"train: {train_c.summary()}\nvalid: {val_c.summary()}  ({time.time() - t0:.0f} s); {world} GPU, "
             f"{bs} clip/pasada/GPU, acumulación {acc_grad} -> {bs * world * acc_grad} clips por paso; clases AdaSpot {N_ADA - 1}")

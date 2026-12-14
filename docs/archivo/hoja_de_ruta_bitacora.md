@@ -552,3 +552,16 @@
   medias/máximas sobre el tramo cargado; sin `tsc`/`vitest` por falta de node). Tests Python 66 en verde. Ficha 7.34. Las fichas 7.28-7.29
   describían mal las cámaras (La Roca no es fija ni alta; Vandalia no es una panorámica). Pendiente de decisión: partido de cámara fija
   para medir la calibración manual; clases centro y libre directo en el pipeline.
+- **2026-12-12**: el informe de métricas del 09-12 no tenía `SNB_tv3` en Stoke + Reading ni en SoccerTrack v2 (la radiografía del 06-12
+  usó allí `SNB_tv1`). Cachés de `SNB_tv3` en los 2 partidos de EFL test y las 4 partes de SoccerTrack (vista `vcam796vl1`), mismo comando
+  que las de `SNB_tv1` (`scripts/spotter_tv/cola_tv3_test_st2.sh`, 2 GPU, 28 min); radiografía de `efl_test` y `st2` rehecha con la misma
+  lista de modelos más `SNB_tv3` (las cifras de los demás no cambian; copia anterior en `output/radiografia/*_previo_1206`). F1 micro al
+  umbral óptimo: EFL test 90,0 (producción 90,7; ninguno de los dos limpio) y SoccerTrack 70,0 (producción 68,4; tiro 49 frente a 23).
+  Informe regenerado: `output/informes/informe_metricas_spotters_2026-12-12.docx`; nota en §7.30 §4b.
+- **2026-12-12 → 14** (rama `exp/eventos-amateur`; visto bueno del usuario para la noche del sábado): estudio de entrenar
+  AdaSpot (§7.35). Medido en CPU: `AdaSpot_big_tv1` ya no está ciego en amateur (La Roca válida 18 → 45). Cola
+  `scripts/spotter_tv/cola_adaspot2.sh` (22:44 → 08:25): afinados -s, -b con `--radi 2` y -b + SoccerNet-v2 (mezcla footpass
+  0,4 / snbas 0,25 / snv2 0,2 / soccertrack 0,15; opción nueva `--val-sources` en `train_adaspot.py` para validar sin SN-v2).
+  Ninguno cumple el criterio: La Roca máx. 48 (con AdaBN) frente a 44 de `SNB_tv3`, Vandalia 53 frente a 56, TV a 5-14 puntos;
+  `--radi 2` +1 F1 en TV, SN-v2 nada. Vía cerrada. Trampa de la primera versión de la cola: redirigir desde el host a
+  `output/spotter_tv/` (de root) impide lanzar el comando; corregido escribiendo el registro dentro del contenedor.

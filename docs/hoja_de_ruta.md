@@ -9,7 +9,7 @@ Los commits los hace el usuario.
 **Objetivo (fijado por el usuario el 2026-11-30).** El sistema de eventos más potente posible, **primero en TV** (base
 del TFG, medido con benchmarks públicos: SN-BAS test y FOOTPASS val) y **después en amateur** con la misma metodología.
 Sin restricción comercial ni de GPU por ahora (FOOTPASS NC y SoccerNet-v2 valen). **No un único modelo, sino dos fases**:
-- **Fase 1, detector de «aquí hay una acción»**: T-DEED / AdaSpot afinados con SN-BAS, FOOTPASS y SoccerTrack v2 con etiquetas unificadas (**sin SoccerNet-v2**: `challenge2` ya vio sus splits train y val, y sin entrenar la cabeza de 17 eventos, que se toma siempre de `challenge2`; decisión del usuario, 2026-12-04, confirmada por la ablación de §7.25) (`scripts/spotter_tv/build_labels.py`: cada dataset solo enseña lo que anota).
+- **Fase 1, detector de «aquí hay una acción»**: T-DEED / AdaSpot afinados con SN-BAS, FOOTPASS y SoccerTrack v2 con etiquetas unificadas (**sin SoccerNet-v2**: `challenge2` ya vio sus splits train y val, y sin entrenar la cabeza de 17 eventos, que se toma siempre de `challenge2`; decisión del usuario, 2026-12-04, confirmada por la ablación de §7.25; excepción aprobada el 2026-12-12 para AdaSpot, que nunca lo ha visto: `SoccerNetBall_big_tv2sn`, §7.35) (`scripts/spotter_tv/build_labels.py`: cada dataset solo enseña lo que anota).
 - **Fase 2, agente que decide la clase** sobre esos candidatos con varias señales: contexto de eventos, ritmo, audio,
   estado del juego del tracking, memoria del partido y comprensión de vídeo en los casos dudosos (como señal, no como juez:
   el VLM con pregunta sí/no sobre tiros ya dio AUC 0,50-0,65). Motivo medido: los tiros se detectan como acción pero salen
@@ -253,3 +253,7 @@ Una línea por sesión. La entrada completa, con cifras y ficheros, está en `do
   siguen el balón, §7.34 §1); homografía amateur medida (6-10 % de fotogramas, 54 % de H falsas en La Roca) y arreglada en parte con anclas
   fiables + propagación por movimiento de cámara (10 % → 34 % de cobertura, 1-2 m de error a ≤ 5 s); velocidades y distancias por jugador en
   pipeline, backend y frontend (capas Speed y Minimap; §7.34). Vía abierta: cámara fija + calibración manual por mitad.
+- **2026-12-12**: `SNB_tv3` medido en Stoke + Reading (90,0, a la par que producción, no limpio) y SoccerTrack v2 (70,0, el mejor; tiro 49
+  frente a 23); informe de métricas regenerado con fecha 12-12 (§7.30 §4b).
+- **2026-12-12**: `AdaSpot_big_tv1` medido en amateur (§7.35): ya no está ciego (La Roca válida 18 → 45 = `SNB_tv3`). Cola `scripts/spotter_tv/cola_adaspot2.sh` lanzada el sábado a las 22:43 (aprobada): afinados -s, -b con `--radi 2` y -b con SoccerNet-v2 (validación sin SN-v2, opción nueva `--val-sources`).
+- **2026-12-13**: cola de AdaSpot terminada (§7.35): -s, `--radi 2` y + SoccerNet-v2 no superan a `SNB_tv3` (La Roca 48 con AdaBN frente a 44, dentro del ruido; Vandalia 53 frente a 56; TV a 5-14); vía «entrenar AdaSpot» cerrada; AdaSpot afinado + AdaBN queda como segunda opinión en amateur.
