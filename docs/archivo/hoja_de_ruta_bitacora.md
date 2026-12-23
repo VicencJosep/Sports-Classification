@@ -141,3 +141,23 @@
   se pudo medir. El `adaspot_scores.py` de esta rama no tiene `--adapt-bn` (está en `exp/adaspot-new-roi`); se corrió
   desde una copia en `output/vandalia/adabn_overlay/`. Ficheros de trabajo en `output/vandalia/` (recortes de 0,8 y
   1,3 GB, colas de GPU y logs).
+- **2026-12-11/12** (audio para highlights, rama `exp/audio-highlights`; pedido por el usuario: estudiar el audio, mirar
+  los picos frente a los eventos anotados y comparar el pipeline con y sin audio en los partidos amateurs). (1) §7.15:
+  RMS sobre la mediana móvil de 5 min y AST (AudioSet, sin entrenar) en TV (4 partidos de SoccerHigh, inútil: AUC 0,72 /
+  AP 0,08) y cámara única (Vandalia, Mallorca: goles +14 dB). (2) §7.16: picos frente a eventos anotados en La Roca y
+  Vandalia: gol AUC 0,95-0,99 en el mismo segundo, las faltas suenan como tiros (protestas) y la grada de AST las ignora,
+  6 dB fijos no transfieren entre partidos (2 picos en La Roca, 11 en Vandalia); como detector paralelo de «gran acción»
+  10 picos/h mete 15/20 jugadas de resumen frente a 11/20 de T-DEED. (3) §7.17: audio integrado en `analytics/highlights`
+  con opciones (`audio_enabled`, `audio_anchor_mode`, `audio_peaks_per_hour`, `audio_window_s`, `audio_crowd_enabled`,
+  `audio_crowd_veto`, `goal_crowd_min`, `time_range_s`), telemetría ligera sin tracking (`scripts/benchmark/telemetry_lite.py`
+  sobre la caché de T-DEED), T-DEED `challenge2` y SoccerHigh sobre Mallorca y Vandalia enteros, `evaluate --rerun
+  --work-dir --tag --restrict-range`, 12 variantes × con/sin VLM: sin audio 5/9 goles etiquetados (todos por el rótulo
+  del marcador de La Roca y Mallorca; Vandalia 0/4), con audio 8/9; ventana 3 s + relativo 10/h es la mejor (0 goles
+  falsos, 13-46 candidatos); grada AST como veto con umbral 5 quita los goles falsos de Vandalia sin perder ninguno
+  (ajustado sobre la prueba). Dos fallos corregidos en `candidates.py`: rasgos de audio y fin provisional del clip sobre
+  todo el grupo de anclas fusionadas (el griterío queda 10-15 s después del tiro de T-DEED que da el ancla). Pendiente:
+  decidir los valores por defecto (`audio_window_s=3`, `audio_anchor_mode="relative"`), Vandalia gol 1 (sin acciones de
+  balón, 11.º pico), ocasiones sin gol (1/14 con VLM: juicio del VLM, no audio). Trampas de la máquina: Ollama con
+  `qwen3.5:9b-q8_0` ocupa 13,8 GB de la 4060 Ti y deja a V-JEPA2/AST sin memoria (descargar con `keep_alive: 0`); los
+  ficheros que escribe el contenedor en `output/` son de root. Datos y colas en `output/highlights_eval/` y
+  `output/audio_highlights/`.

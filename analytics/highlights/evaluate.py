@@ -35,7 +35,7 @@ from typing import Optional
 
 from config import HighlightsConfig
 
-from .pipeline import HIGHLIGHTS_JSON, claims_goal, generate_highlights
+from .pipeline import HIGHLIGHTS_JSON, HighlightInputs, claims_goal, generate_highlights
 from .vlm import hms
 
 GT_PATH = Path("ground_truth/highlights_goals.json")
@@ -211,7 +211,13 @@ def main() -> None:
     parser.add_argument("--vlm-cache-only", action="store_true",
                         help="con --rerun: solo veredictos ya cacheados (sin modelo ni GPU); lo no cacheado se omite")
     parser.add_argument("--set", action="append", default=[], metavar="CAMPO=VALOR", help="override de HighlightsConfig")
+    parser.add_argument("--restrict-range", action="store_true",
+                        help="con --rerun: solo anclas dentro de annotated_range_s (los 3-6 clips se reparten en la parte anotada)")
     parser.add_argument("--storage-dir", type=Path, default=Path("backend/storage"))
+    parser.add_argument("--work-dir", type=Path,
+                        help="con --rerun: carpeta persistente (una subcarpeta por partido) en vez de un temporal; las "
+                             "señales y las cachés de los modelos se reutilizan entre variantes")
+    parser.add_argument("--tag", help="con --work-dir: guardar además el highlights.json de esta variante como highlights.<tag>.json")
     parser.add_argument("--json", type=Path, help="guardar las métricas")
     args = parser.parse_args()
 
@@ -227,22 +233,36 @@ def main() -> None:
             continue
         src = Path(spec["dir"])
         if args.rerun:
-            from .__main__ import _backend_inputs
+            if spec.get("inputs"):                      # rutas explícitas (partido sin backend o con telemetría ligera)
+                inputs = HighlightInputs(**{k: Path(v) for k, v in spec["inputs"].items()})
+            else:
+                from .__main__ import _backend_inputs
 
-            inputs = _backend_inputs(spec["backend_match"], spec.get("part", "full"), args.storage_dir)
+                inputs = _backend_inputs(spec["backend_match"], spec.get("part", "full"), args.storage_dir)
             if not inputs.telemetry.exists():          # partido sin análisis completo en esta máquina
                 print(f"\n=== {key}: sin análisis del pipeline ({inputs.telemetry}); se omite")
                 continue
-            work = Path(tempfile.mkdtemp(prefix=f"hl_eval_{key}_"))
+            if args.work_dir:
+                work = args.work_dir / key
+                work.mkdir(parents=True, exist_ok=True)
+            else:
+                work = Path(tempfile.mkdtemp(prefix=f"hl_eval_{key}_"))
             for name in ("signals.npz", "vlm_cache.json", "scoreboard.json", "vjepa_cache.json"):
-                if (src / name).exists():
+                if (src / name).exists() and not (work / name).exists():
                     shutil.copy2(src / name, work / name)
-            report = generate_highlights(inputs, work, cfg, use_vlm=not args.no_vlm, use_vjepa=not args.no_vjepa, cut=False)
+            cfg_m = cfg
+            if args.restrict_range and spec.get("annotated_range_s"):
+                cfg_m = replace(cfg, time_range_s=tuple(spec["annotated_range_s"]))
+            report = generate_highlights(inputs, work, cfg_m, use_vlm=not args.no_vlm, use_vjepa=not args.no_vjepa, cut=False)
             judged = _judged_ids(work)
             for name in ("vlm_cache.json", "scoreboard.json", "vjepa_cache.json"):      # las cachés de los modelos se conservan
                 if (work / name).exists() and not args.vlm_cache_only:
+                    src.mkdir(parents=True, exist_ok=True)
                     shutil.copy2(work / name, src / name)
-            shutil.rmtree(work, ignore_errors=True)
+            if not args.work_dir:
+                shutil.rmtree(work, ignore_errors=True)
+            elif args.tag:
+                shutil.copy2(work / HIGHLIGHTS_JSON, work / f"highlights.{args.tag}.json")
         else:
             if not (src / HIGHLIGHTS_JSON).exists():    # p.ej. un partido nuevo de la referencia aún sin highlights
                 print(f"\n=== {key}: no hay {src / HIGHLIGHTS_JSON}; se omite")

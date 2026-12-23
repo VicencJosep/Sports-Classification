@@ -1,5 +1,5 @@
 {
-  "_comment": "Goles de referencia para evaluar analytics/highlights (segundos de VÍDEO). Clásico: tiempos leídos del marcador de la retransmisión (±5 s). Mallorca: los dos primeros los dio el usuario; el tercero (1:34:42, marcador 1-1 -> 1-2) lo halló el lector de marcador y se comprobó en el vídeo. tolerance_s: un gol cuenta como cubierto por un candidato si su ancla está a menos de esa distancia o si cae dentro de la jugada. dir: la salida que ve el frontend (backend/storage/outputs/<match>/<part>/highlights). ref_clips: cortes de referencia dados por el usuario (inicio/fin en segundos de vídeo) para medir la política de duración. chances: ocasiones sin gol (mismo recorrido por etapas que los goles). other_events: otros eventos anotados, para saber qué hay en un clip sin gol ni ocasión. annotated_range_s: tramo con verdad (los clips con el ancla fuera no se puntúan).",
+  "_comment": "Goles de referencia para evaluar analytics/highlights (segundos de VÍDEO). Clásico: tiempos leídos del marcador de la retransmisión (±5 s). Mallorca: los dos primeros los dio el usuario; el tercero (1:34:42, marcador 1-1 -> 1-2) lo halló el lector de marcador y se comprobó en el vídeo. tolerance_s: un gol cuenta como cubierto por un candidato si su ancla está a menos de esa distancia o si cae dentro de la jugada. dir: la salida que ve el frontend (backend/storage/outputs/<match>/<part>/highlights). ref_clips: cortes de referencia dados por el usuario (inicio/fin en segundos de vídeo) para medir la política de duración. chances: ocasiones sin gol (mismo recorrido por etapas que los goles). other_events: otros eventos anotados, para saber qué hay en un clip sin gol ni ocasión. annotated_range_s: tramo con verdad (los clips con el ancla fuera no se puntúan). inputs: rutas explícitas de HighlightInputs (vídeo, telemetry.json, caché de T-DEED...) para evaluar con --rerun un partido que no está en el backend o que solo tiene telemetría ligera (scripts/benchmark/telemetry_lite.py); si falta, se usa backend_match.",
   "tolerance_s": 15.0,
   "matches": {
     "clasico": {
@@ -22,33 +22,24 @@
       "name": "RCD Mallorca vs FC Barcelona juvenil (rótulo propio, cámara única)",
       "backend_match": "433f62c92b727870",
       "part": "full",
-      "dir": "backend/storage/outputs/433f62c92b727870/full/highlights",
+      "dir": "output/highlights_eval/mallorca/highlights",
       "goals": [
         {"t_s": 4445.4, "note": "gol del Mallorca"},
         {"t_s": 4757.5, "note": "gol del Barcelona"},
         {"t_s": 5682.0, "note": "Barcelona 1-2 (2T 47:00)"}
-      ]
+      ],
+      "backend_dir": "backend/storage/outputs/433f62c92b727870/full/highlights",
+      "inputs": {"video": "datasets/partidos_tv/mallorca_barcelona_juvenil_j28.mp4", "telemetry": "output/highlights_eval/mallorca/pipeline/telemetry.json", "tdeed_scores": "datasets/partidos_tv/mallorca_barcelona_juvenil_j28.tdeed.SoccerNetBall_challenge2.npz"},
+      "source": "El análisis del backend (433f62c92b727870) ya no está en esta máquina (2026-12-11): telemetría ligera, ver inputs."
     },
-    "espanyol": {
-      "name": "Espanyol-Damm (TV con repeticiones)",
-      "backend_match": "f2c9315d3394c6ee",
-      "part": "full",
-      "dir": "backend/storage/outputs/f2c9315d3394c6ee/full/highlights",
-      "goals": []
-    },
-    "middlesbrough": {
-      "name": "Middlesbrough-Preston 20 min (TV sin rótulo; sin goles)",
-      "backend_match": "6565edb583a4a434",
-      "part": "full",
-      "dir": "backend/storage/outputs/6565edb583a4a434/full/highlights",
-      "goals": []
-    },
+    "espanyol": {"name": "Espanyol-Damm (TV con repeticiones)", "backend_match": "f2c9315d3394c6ee", "part": "full", "dir": "backend/storage/outputs/f2c9315d3394c6ee/full/highlights", "goals": []},
+    "middlesbrough": {"name": "Middlesbrough-Preston 20 min (TV sin rótulo; sin goles)", "backend_match": "6565edb583a4a434", "part": "full", "dir": "backend/storage/outputs/6565edb583a4a434/full/highlights", "goals": []},
     "vandalia": {
       "name": "Vandalia CF 5-1 Colomera (1ª Andaluza sénior, cámara única; solo 2ª parte anotada)",
       "backend_match": "3905c2d4ba0500a8",
       "part": "full",
-      "dir": "backend/storage/outputs/3905c2d4ba0500a8/full/highlights",
-      "source": "anotación del usuario en la herramienta de revisión (2026-11-28/29): ground_truth/vandalia_colomera_2a_parte.csv, 554 marcas. chances = sus 'shot' que no acaban en gol (suposición: toda ocasión con tiro entra en el resumen; el usuario no marcó cuáles elegiría).",
+      "dir": "output/highlights_eval/vandalia/highlights",
+      "source": "anotación del usuario en la herramienta de revisión (2026-11-28/29): ground_truth/vandalia_colomera_2a_parte.csv, 554 marcas. chances = sus 'shot' que no acaban en gol (suposición: toda ocasión con tiro entra en el resumen; el usuario no marcó cuáles elegiría). Sin análisis completo del pipeline (2026-12-11): telemetría ligera a partir de la caché de T-DEED, ver inputs.",
       "annotated_range_s": [2762.1, 5486.1],
       "goals": [
         {"t_s": 4589.5, "note": "2T gol 1"},
@@ -78,6 +69,47 @@
         {"t_s": 4785.0, "label": "foul"},
         {"t_s": 4895.5, "label": "foul"},
         {"t_s": 5197.5, "label": "corner"}
+      ],
+      "backend_dir": "backend/storage/outputs/3905c2d4ba0500a8/full/highlights",
+      "inputs": {"video": "backend/storage/videos/44ce7cc16ec49134/source.mp4", "telemetry": "output/highlights_eval/vandalia/pipeline/telemetry.json", "tdeed_scores": "backend/storage/videos/44ce7cc16ec49134/source.tdeed.SoccerNetBall_challenge2.npz"}
+    },
+    "la_roca": {
+      "name": "C.F. La Roca–CF Montmeló (amateur, cámara elevada con marcador; primeros 53 min anotados)",
+      "part": "full",
+      "dir": "output/highlights_eval/la_roca/highlights",
+      "source": "ground_truth/ground_truth_00m00-107m26.csv (anotación del usuario): goles = goal; chances = shot sin gol a <= 15 s; other_events = foul, corner, free kick. Vídeo output/la_roca_inferencia/la_roca_56m.mp4 (30 fps, desfase 0 s). Sin análisis completo del pipeline: telemetría ligera, ver inputs.",
+      "inputs": {"video": "output/la_roca_inferencia/la_roca_56m.mp4", "telemetry": "output/highlights_eval/la_roca/pipeline/telemetry.json", "tdeed_scores": "output/la_roca_inferencia/la_roca_56m.tdeed.SoccerNetBall_challenge2.npz"},
+      "annotated_range_s": [194.2, 3192.97],
+      "goals": [
+        {"t_s": 325.1, "note": "gol (tiro a 324.3 s)"},
+        {"t_s": 1818.5, "note": "gol (tiro a 1816.9 s)"}
+      ],
+      "chances": [
+        {"t_s": 1158.8, "note": "tiro sin gol"},
+        {"t_s": 1316.1, "note": "tiro sin gol"},
+        {"t_s": 1559.7, "note": "tiro sin gol"},
+        {"t_s": 1766.9, "note": "tiro sin gol"},
+        {"t_s": 2092.4, "note": "tiro sin gol"},
+        {"t_s": 2432.6, "note": "tiro sin gol"},
+        {"t_s": 2795.7, "note": "tiro sin gol"},
+        {"t_s": 2830.5, "note": "tiro sin gol"}
+      ],
+      "other_events": [
+        {"t_s": 194.2, "label": "kick_off"},
+        {"t_s": 405.8, "label": "kick_off"},
+        {"t_s": 509.3, "label": "foul"},
+        {"t_s": 554.7, "label": "free_kick"},
+        {"t_s": 930.3, "label": "free_kick"},
+        {"t_s": 1072.1, "label": "foul"},
+        {"t_s": 1149.7, "label": "free_kick"},
+        {"t_s": 1467.4, "label": "foul"},
+        {"t_s": 1559.7, "label": "free_kick"},
+        {"t_s": 1593.6, "label": "foul"},
+        {"t_s": 1810.4, "label": "corner"},
+        {"t_s": 1975.8, "label": "kick_off"},
+        {"t_s": 2304.7, "label": "foul"},
+        {"t_s": 2347.0, "label": "free_kick"},
+        {"t_s": 3188.5, "label": "free_kick"}
       ]
     }
   }

@@ -74,10 +74,17 @@ class MatchSignals:
     actions: list[dict] = field(default_factory=list)   # telemetry.ball_actions + t_s + team
     events: list[dict] = field(default_factory=list)    # telemetry.events -> {label, t_s, score}
     soccerhigh_segments: list[dict] = field(default_factory=list)   # tramos de SoccerHigh {start_s, end_s, score} (curva 'soccerhigh')
+    # Grada de AST (log-probabilidad de cheering / crowd / applause sobre la mediana móvil de 5 min); vacío si no
+    # se ha calculado (HighlightsConfig.audio_crowd_enabled). Ver audio_crowd_curve.
+    audio_crowd: np.ndarray = field(default_factory=lambda: np.zeros(0, np.float32))
 
     @property
     def n_bins(self) -> int:
         return len(self.t)
+
+    @property
+    def has_crowd(self) -> bool:
+        return self.has_audio and self.audio_crowd.size == self.n_bins
 
     def bin_of(self, t_s: float) -> int:
         return int(min(max(t_s, 0.0) // GRID_S, self.n_bins - 1))
@@ -101,7 +108,7 @@ class MatchSignals:
             team=self.team, ball_xy=self.ball_xy, possessor_xy=self.possessor_xy,
             players_left_frac=self.players_left_frac, n_players_xy=self.n_players_xy,
             actions=json.dumps(self.actions), events=json.dumps(self.events),
-            soccerhigh_segments=json.dumps(self.soccerhigh_segments), **arrays,
+            soccerhigh_segments=json.dumps(self.soccerhigh_segments), audio_crowd=self.audio_crowd, **arrays,
         )
 
     @classmethod
@@ -115,6 +122,7 @@ class MatchSignals:
                 players_left_frac=z["players_left_frac"], n_players_xy=z["n_players_xy"],
                 actions=json.loads(str(z["actions"])), events=json.loads(str(z["events"])),
                 soccerhigh_segments=json.loads(str(z["soccerhigh_segments"])) if "soccerhigh_segments" in z.files else [],
+                audio_crowd=z["audio_crowd"] if "audio_crowd" in z.files else np.zeros(0, np.float32),
             )
 
 
@@ -139,6 +147,17 @@ def _rolling_median(x: np.ndarray, size: int) -> np.ndarray:
     return median_filter(x, size=size, mode="nearest")
 
 
+def sustained_from_rel(rel: np.ndarray, sustain_s: float) -> np.ndarray:
+    """Media hacia delante de ``rel`` en ``sustain_s`` segundos: ``out[i] = mean(rel[i:i+k])``.
+    Con 15 s (producción) mide el griterío largo de un estadio; con 3 s, la celebración corta de un
+    campo amateur, que en el instante sube +15 dB y en 15 s se diluye a 2-3 dB (§7.17)."""
+    k = max(1, int(round(sustain_s / GRID_S)))
+    if rel.size == 0:
+        return rel.astype(np.float32)
+    padded = np.concatenate([rel, np.full(k - 1, rel[-1])])
+    return np.convolve(padded, np.ones(k) / k, mode="valid").astype(np.float32)
+
+
 def audio_excitement(
     video: Path, n_bins: int, baseline_s: float = 300.0, sustain_s: float = 15.0,
 ) -> tuple[bool, np.ndarray, np.ndarray]:
@@ -154,16 +173,62 @@ def audio_excitement(
     if np.percentile(db, 99) < -80.0:       # pista presente pero muda (p.ej. ground_truth/)
         return False, np.zeros(n_bins, np.float32), np.zeros(n_bins, np.float32)
     rel = db - _rolling_median(db, max(3, int(baseline_s / GRID_S)))
-    k = max(1, int(sustain_s / GRID_S))
-    # media hacia delante: sustained[i] = mean(rel[i:i+k])
-    padded = np.concatenate([rel, np.full(k - 1, rel[-1])])
-    sustained = np.convolve(padded, np.ones(k) / k, mode="valid")
+    sustained = sustained_from_rel(rel, sustain_s)
     out_rel = np.zeros(n_bins, np.float32)
     out_sus = np.zeros(n_bins, np.float32)
     m = min(n_bins, n)
     out_rel[:m] = rel[:m]
     out_sus[:m] = sustained[:m]
     return True, out_rel, out_sus
+
+
+CROWD_SR: int = 16000                       # AST se entrenó a 16 kHz
+CROWD_CLASSES: tuple[str, ...] = ("Cheering", "Crowd", "Applause")
+CROWD_WINDOW_S: float = 10.24               # ventana de AST (1024 tramas de 10 ms)
+CROWD_HOP_S: float = 2.0
+
+
+def audio_crowd_curve(
+    video: Path, n_bins: int, model_id: str, baseline_s: float = 300.0, batch_size: int = 32,
+) -> np.ndarray:
+    """Grada de AST en la rejilla: máximo de las log-probabilidades AudioSet de ``CROWD_CLASSES`` (ventanas de
+    10,24 s con paso de 2 s, asignadas a su centro e interpoladas), sobre la mediana móvil de ``baseline_s``.
+    Una celebración de gol da 4-7 y una protesta por una falta 1-1,5 (docs/comparativa_benchmark.md §7.16).
+    Necesita GPU y el modelo de Hugging Face (``HF_HOME``); ~4 min por partido. Devuelve ceros si no hay audio."""
+    import torch
+    from transformers import ASTFeatureExtractor, ASTForAudioClassification
+
+    x = _pcm_mono(video, CROWD_SR)
+    win, hop = int(CROWD_WINDOW_S * CROWD_SR), int(CROWD_HOP_S * CROWD_SR)
+    if len(x) < win:
+        return np.zeros(n_bins, np.float32)
+    device = "cuda" if torch.cuda.is_available() else "cpu"
+    extractor = ASTFeatureExtractor.from_pretrained(model_id)
+    model = ASTForAudioClassification.from_pretrained(model_id).eval().to(device)
+    if device == "cuda":
+        model = model.half()
+    labels = model.config.id2label
+    idx = [next(i for i, name in labels.items() if name == c) for c in CROWD_CLASSES]
+    starts = list(range(0, len(x) - win + 1, hop))
+    probs = []
+    for b in range(0, len(starts), batch_size):
+        chunk = [x[s: s + win] for s in starts[b: b + batch_size]]
+        feats = extractor(chunk, sampling_rate=CROWD_SR, return_tensors="pt")["input_values"].to(device)
+        if device == "cuda":
+            feats = feats.half()
+        with torch.no_grad():
+            logits = model(input_values=feats).logits[:, idx].float()
+        probs.append(torch.sigmoid(logits).cpu().numpy())
+    p = np.concatenate(probs)                                   # [ventanas, clases]
+    centers = np.array(starts) / CROWD_SR + CROWD_WINDOW_S / 2
+    t = (np.arange(n_bins) + 0.5) * GRID_S
+    per_bin = np.stack([np.interp(t, centers, p[:, j]) for j in range(p.shape[1])], 1)
+    log_rel = np.log(per_bin + 1e-4)
+    log_rel -= _rolling_median(log_rel, (max(3, int(baseline_s / GRID_S)), 1))
+    del model
+    if device == "cuda":
+        torch.cuda.empty_cache()
+    return log_rel.max(axis=1).astype(np.float32)
 
 
 # --------------------------------------------------------------------------- #

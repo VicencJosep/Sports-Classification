@@ -325,3 +325,4 @@ Una línea por sesión. La entrada completa, con cifras y ficheros, está en `do
 - **2026-11-09**: limpieza del repo: basket fuera, docs y README partidos en resumen + detalle, `CLAUDE.md` nuevo, SoccerMaster sin lo que no se usa.
 - **2026-11-09**: artículos de `docs/papers/` (T-DEED, AdaSpot, SoccerNet 2026) pasados a Markdown.
 - **2026-11-29**: primer partido amateur con eventos anotados (Vandalia, 2.ª parte). SoccerHigh mudo, T-DEED ciego a tiros y goles, `SNB_pano1` el único que los ve, el fps no influye (§7.14 de la comparativa).
+- **2026-12-11/12** (rama `exp/audio-highlights`): audio para highlights. TV inútil sin entrenar, cámara única +14 dB en los goles (§7.15-7.16); en el pipeline real, sin audio 5/9 goles etiquetados (Vandalia 0/4), con audio 8/9; mejor variante ventana 3 s + umbral relativo, grada AST solo como veto; dos fallos del grupo de anclas corregidos (§7.17).

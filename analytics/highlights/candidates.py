@@ -67,6 +67,30 @@ def _n_actions_near(sig: MatchSignals, t_s: float, radius_s: float) -> int:
     return sum(1 for a in sig.actions if abs(a["t_s"] - t_s) <= radius_s)
 
 
+def audio_peak_bins(sig: MatchSignals, values: np.ndarray, fixed_min: float, cfg: "HighlightsConfig") -> list[int]:
+    """Bins de los picos de una curva de audio que valen como ancla: con el
+    balón en juego (``audio_min_actions`` acciones en ±30 s; fuera quedan
+    calentamiento, descanso y gente junto al micro) y, según
+    ``audio_anchor_mode``, por encima de ``fixed_min`` ("fixed") o los
+    ``audio_peaks_per_hour`` más altos del partido ("relative": el nivel
+    depende del micrófono de cada grabación). Supresión de 30 s."""
+    relative = cfg.audio_anchor_mode == "relative"
+    floor = 1e-6 if relative else fixed_min         # relativo: cualquier pico por encima del fondo (mediana móvil)
+    peaks = [i for i in _peaks(values, floor, 30.0)
+             if _n_actions_near(sig, float(sig.t[i]), 30.0) >= cfg.audio_min_actions
+             and _in_time_range(float(sig.t[i]), cfg)]
+    if relative:
+        lo, hi = cfg.time_range_s or (0.0, sig.duration_s)
+        k = max(1, int(round(cfg.audio_peaks_per_hour * (hi - lo) / 3600.0)))
+        peaks = sorted(sorted(peaks, key=lambda i: -float(values[i]))[:k])
+    return peaks
+
+
+def _in_time_range(t_s: float, cfg: "HighlightsConfig") -> bool:
+    """``time_range_s`` acota las anclas a una parte (evaluación de un tramo anotado); sin él, todo el partido."""
+    return cfg.time_range_s is None or cfg.time_range_s[0] <= t_s <= cfg.time_range_s[1]
+
+
 def find_anchors(sig: MatchSignals, cfg: "HighlightsConfig") -> list[tuple[float, str, float]]:
     """``[(t_s, fuente, fuerza)]`` sin fusionar."""
     anchors: list[tuple[float, str, float]] = []
@@ -77,15 +101,21 @@ def find_anchors(sig: MatchSignals, cfg: "HighlightsConfig") -> list[tuple[float
     for i in _peaks(goal, cfg.goal_min_score, 8.0):
         anchors.append((float(sig.t[i]), "goal", float(goal[i])))
     if sig.has_audio:
-        for i in _peaks(sig.audio_sustained, cfg.audio_min_sustained_db, 30.0):
+        for i in audio_peak_bins(sig, sig.audio_sustained, cfg.audio_min_sustained_db, cfg):
             t_peak = float(sig.t[i])
-            if _n_actions_near(sig, t_peak, 30.0) < cfg.audio_min_actions:
-                continue        # calentamiento, descanso, gente junto al micro
             # El grito empieza justo después del momento clave: ancla en el
             # arranque del pico instantáneo, un segundo antes.
             w = sig.window(t_peak - 1.0, t_peak + 6.0)
             j = w.start + int(np.argmax(sig.audio_rel[w]))
             anchors.append((max(0.0, float(sig.t[j]) - 1.0), "audio", float(sig.audio_sustained[i])))
+        if cfg.audio_crowd_enabled and sig.has_crowd:
+            # La ventana de 10 s de AST adelanta su curva unos 5 s: el momento
+            # clave es también aquí el arranque del pico instantáneo de RMS.
+            for i in audio_peak_bins(sig, sig.audio_crowd, cfg.crowd_min_score, cfg):
+                t_peak = float(sig.t[i])
+                w = sig.window(t_peak - 6.0, t_peak + 4.0)
+                j = w.start + int(np.argmax(sig.audio_rel[w]))
+                anchors.append((max(0.0, float(sig.t[j]) - 1.0), "crowd", float(sig.audio_crowd[i])))
     for e in sig.events:
         if e["label"] in ("shot", "goal"):
             anchors.append((float(e["t_s"]), f"event:{e['label']}", float(e["score"])))
@@ -100,6 +130,7 @@ def find_anchors(sig: MatchSignals, cfg: "HighlightsConfig") -> list[tuple[float
         if shot[j] < 0.05:
             j = w.start + int(np.argmax(sh[w]))
         anchors.append((float(sig.t[j]), "soccerhigh", float(seg["score"])))
+    anchors = [a for a in anchors if _in_time_range(a[0], cfg)]
     anchors.sort()
     return anchors
 
@@ -120,7 +151,9 @@ def merge_anchors(sig: MatchSignals, anchors: list[tuple[float, str, float]], me
         w = sig.window(t0 - 2.0, t1 + 2.0)
         j = w.start + int(np.argmax(shot[w]))
         anchor_s = float(sig.t[j]) if shot[j] >= 0.05 else t0
-        out.append({"anchor_s": anchor_s, "sources": sorted({src for _, src, _ in g}),
+        # span: primera y última ancla del grupo; los rasgos de audio miran todo el grupo, porque la celebración
+        # puede quedar 10-15 s después del pico de tiro que da el ancla (§7.17).
+        out.append({"anchor_s": anchor_s, "span": (t0, t1), "sources": sorted({src for _, src, _ in g}),
                     "strength": {src: max(s for _, s2, s in g if s2 == src) for src in {src for _, src, _ in g}}})
     return out
 
@@ -178,8 +211,15 @@ def play_start(sig: MatchSignals, anchor_s: float, team: int, cfg: "HighlightsCo
     return max(0.0, start), chain
 
 
-def provisional_end(sig: MatchSignals, anchor_s: float, cfg: "HighlightsConfig") -> float:
+def provisional_end(sig: MatchSignals, anchor_s: float, cfg: "HighlightsConfig",
+                    span_end: Optional[float] = None) -> float:
     end = anchor_s + cfg.post_default_s
+    # El clip cubre todo el grupo de anclas: si el griterío (ancla de audio) llega 10-15 s después del tiro que da
+    # el ancla, el fin provisional de ancla + 12 s se quedaba antes del gol (gol 2 de Vandalia, §7.17).
+    tail_from = anchor_s
+    if span_end is not None and span_end > anchor_s:
+        end = max(end, span_end + cfg.post_min_s)
+        tail_from = span_end
     # Un tramo de SoccerHigh que cubre el ancla dice hasta dónde seguiría el resumen (repetición, celebración).
     for seg in sig.soccerhigh_segments:
         if seg["start_s"] - 2.0 <= anchor_s <= seg["end_s"] and seg["score"] >= cfg.soccerhigh_anchor_min_score:
@@ -187,7 +227,7 @@ def provisional_end(sig: MatchSignals, anchor_s: float, cfg: "HighlightsConfig")
     if sig.has_audio:
         # Alargar mientras dure la celebración (audio sostenido por encima
         # del fondo), con tope.
-        w = sig.window(anchor_s + 3.0, anchor_s + cfg.post_max_s)
+        w = sig.window(tail_from + 3.0, anchor_s + cfg.post_max_s)
         sus = sig.audio_sustained[w]
         above = np.where(sus > cfg.audio_tail_db)[0]
         if above.size and above[0] <= 4:
@@ -264,18 +304,23 @@ def restart_after(sig: MatchSignals, anchor_s: float, until_s: float) -> tuple[f
 
 
 def compute_features(sig: MatchSignals, anchor_s: float, start_s: float, chain: list[dict], team: int,
-                     next_anchor_s: float) -> dict[str, float]:
+                     next_anchor_s: float, span: Optional[tuple[float, float]] = None) -> dict[str, float]:
     shot = np.maximum(sig.curve("shot"), sig.curve("sn_shot"))
     goal = np.maximum(sig.curve("goal"), sig.curve("sn_goal"))
     w_shot = sig.window(anchor_s - 2.0, anchor_s + 2.0)
     w_goal = sig.window(anchor_s - 2.0, anchor_s + 12.0)
-    w_audio = sig.window(anchor_s - 1.0, anchor_s + 6.0)
+    # Audio sobre todo el grupo de anclas: un tiro de T-DEED 10-15 s antes del griterío se lleva el ancla y, con la
+    # ventana solo alrededor de ella, el gol se quedaba con 1-2 dB (gol 2 de Vandalia y de La Roca, §7.17).
+    a0 = min(anchor_s, span[0]) if span else anchor_s
+    a1 = max(anchor_s, span[1]) if span else anchor_s
+    w_audio = sig.window(a0 - 1.0, a1 + 6.0)
     f: dict[str, float] = {
         "shot": float(shot[w_shot].max(initial=0.0)),
         "goal": float(goal[w_goal].max(initial=0.0)),
         "cross": float(sig.curve("cross")[sig.window(start_s, anchor_s)].max(initial=0.0)),
         "audio_sustained": float(sig.audio_sustained[w_audio].max(initial=0.0)) if sig.has_audio else 0.0,
-        "audio_peak": float(sig.audio_rel[sig.window(anchor_s - 1.0, anchor_s + 10.0)].max(initial=0.0)) if sig.has_audio else 0.0,
+        "audio_peak": float(sig.audio_rel[sig.window(a0 - 1.0, a1 + 10.0)].max(initial=0.0)) if sig.has_audio else 0.0,
+        "crowd": float(sig.audio_crowd[sig.window(a0 - 2.0, a1 + 15.0)].max(initial=0.0)) if sig.has_crowd else 0.0,
         "play_len_s": float(anchor_s - start_s),
         "n_actions": float(len(chain)),
         "n_passes": float(sum(1 for a in chain if a["label"] in ("pass", "high_pass", "header"))),
@@ -313,6 +358,7 @@ def rule_score(f: dict[str, float], n_shots_60: int, cfg: "HighlightsConfig") ->
         + cfg.w_burst * min(max(n_shots_60 - 1, 0), 3)
         + cfg.w_near_goal * near_goal
         + cfg.w_soccerhigh * f.get("soccerhigh", 0.0)
+        + cfg.w_crowd * min(f.get("crowd", 0.0), 8.0)
     )
 
 
@@ -334,13 +380,14 @@ def build_candidates(sig: MatchSignals, cfg: "HighlightsConfig") -> list[Candida
             teams = [c["team"] for c in chain if c["team"] >= 0]
             team = max(set(teams), key=teams.count) if teams else -1
         next_anchor = groups[k + 1]["anchor_s"] - 8.0 if k + 1 < len(groups) else sig.duration_s
-        feats = compute_features(sig, a, start, chain, team, next_anchor)
+        feats = compute_features(sig, a, start, chain, team, next_anchor, span=g.get("span"))
         n_shots_60 = sum(1 for s in shot_times if abs(s - a) <= 60.0)
         feats["n_shots_60"] = float(n_shots_60)
         for src, strength in g["strength"].items():
             feats[f"src_{src.replace(':', '_')}"] = float(strength)
         out.append(Candidate(
-            id=f"cand-{k:03d}", anchor_s=a, start_s=start, end_s=provisional_end(sig, a, cfg), team=team,
+            id=f"cand-{k:03d}", anchor_s=a, start_s=start, end_s=provisional_end(sig, a, cfg, span_end=g["span"][1]),
+            team=team,
             sources=g["sources"], features=feats, rule_score=rule_score(feats, n_shots_60, cfg),
         ))
     out.sort(key=lambda c: -c.rule_score)

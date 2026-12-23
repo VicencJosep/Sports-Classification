@@ -15,7 +15,7 @@ import logging
 import re
 import shutil
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, replace as dc_replace
 from pathlib import Path
 from typing import Callable, Optional
 
@@ -26,7 +26,7 @@ from config import HighlightsConfig
 from .candidates import Candidate, build_candidates, make_goal_candidate
 from .cut import cut_clip
 from .scoreboard import ScoreTimeline, build_timeline
-from .signals import MatchSignals, attach_soccerhigh, build_signals
+from .signals import MatchSignals, attach_soccerhigh, audio_crowd_curve, build_signals, sustained_from_rel
 from .soccerhigh import BACKBONE_NAME, ensure_features, predict as soccerhigh_predict
 from .soccerhigh import SoccerHighSummarizer
 from .vjepa import VJ_FEATURES, VJEPAWindows, apply_vjepa, goal_fusion
@@ -91,6 +91,18 @@ def _cand_key(c: Candidate) -> str:
     return f"{c.id}@{round(c.anchor_s, 1)}"
 
 
+def _cached_for_anchor(cache: dict[str, dict], c: Candidate, what: str) -> Optional[dict]:
+    """Entrada de la caché del VLM de OTRO id con la misma ancla. Los ids
+    (``cand-NNN``) cambian cuando cambia el conjunto de anclas (p.ej. con y
+    sin audio), pero el juicio y el fin solo dependen del momento clave y del
+    inicio por reglas, que son los mismos."""
+    suffix = f"@{round(c.anchor_s, 1)}"
+    for k, v in cache.items():
+        if not k.startswith("_") and k.endswith(suffix) and v.get(what):
+            return v
+    return None
+
+
 # --------------------------------------------------------------------------- #
 #  Gol: VLM + reglas
 # --------------------------------------------------------------------------- #
@@ -110,6 +122,7 @@ PROBABLE_GOAL_SOURCES: frozenset[str] = frozenset({"fusion", "celebration+audio"
 
 def goal_decision(
     verdict: dict, f: dict[str, float], has_audio: bool, fusion_min: Optional[float] = None, audio_min_db: float = 6.0,
+    crowd_min: Optional[float] = None, crowd_veto: bool = False,
 ) -> tuple[bool, str]:
     """``(es gol, por qué)``. El ``is_goal`` del VLM sobre el golpeo no vale
     (1,0 en paradas repetidas por TV, 0,0 en goles claros); lo que no engaña
@@ -124,7 +137,12 @@ def goal_decision(
         return (True, "scoreboard") if on_scoreboard >= 0.5 else (False, "scoreboard_unchanged")
     restart = _restart_seen(f) and f.get("n_actions_before_90s", 99.0) >= 4.0
     deadball_soon = f.get("next_deadball_s", 999.0) <= 45.0
-    loud = has_audio and f.get("audio_sustained", 0.0) >= audio_min_db
+    # Griterío: RMS sostenido o, si se calculó, la grada de AST (que no sube con las protestas de una falta).
+    loud = has_audio and (f.get("audio_sustained", 0.0) >= audio_min_db
+                          or (crowd_min is not None and f.get("crowd", 0.0) >= crowd_min))
+    if loud and crowd_veto and crowd_min is not None and f.get("crowd", 0.0) < crowd_min:
+        # Grada calculada y baja con RMS alto: protesta por una falta, no celebración (§7.16-7.17).
+        loud = False
     shot_like = vlm_goal or bool(verdict.get("is_shot")) or f.get("shot", 0.0) >= 0.08
     if restart and (loud or not has_audio) and shot_like:
         return True, "vlm+restart" if vlm_goal else "restart"
@@ -164,7 +182,8 @@ def _goal_hint(f: dict[str, float], cfg: HighlightsConfig, audio_ok: bool) -> bo
     return (f.get("goal", 0.0) >= 0.3 or f.get("center_restart", 0.0) >= 1.0 or f.get("score_goal", 0.0) >= 0.5
             or f.get("vj_goal", 0.0) >= 0.3
             or (audio_ok and f.get("audio_sustained", 0.0) >= cfg.goal_audio_min_db
-                and f.get("vj_goal", 0.0) >= cfg.vjepa_loud_min_goal))
+                and f.get("vj_goal", 0.0) >= cfg.vjepa_loud_min_goal)
+            or (audio_ok and cfg.audio_crowd_enabled and f.get("crowd", 0.0) >= cfg.goal_crowd_min))
 
 
 def vlm_candidates(cands: list[Candidate], cfg: HighlightsConfig, audio_ok: bool) -> list[Candidate]:
@@ -332,6 +351,7 @@ def vlm_score(verdict: dict, is_goal: bool = False) -> Optional[float]:
 
 def select_highlights(
     cands: list[Candidate], judges: dict[str, dict], ranking: Optional[dict], cfg: HighlightsConfig, has_audio: bool,
+    has_crowd: bool = False,
 ) -> list[dict]:
     """Orden de prioridad: goles, luego el ranking del VLM, luego puntuación
     combinada. Entre ``min_clips`` y ``max_clips``; por encima de
@@ -344,7 +364,9 @@ def select_highlights(
     rows = []
     for c in cands:
         v = judges.get(c.id, {})
-        is_goal, goal_source = goal_decision(v, c.features, has_audio, cfg.goal_fusion_min, cfg.goal_audio_min_db)
+        is_goal, goal_source = goal_decision(v, c.features, has_audio, cfg.goal_fusion_min, cfg.goal_audio_min_db,
+                                            cfg.goal_crowd_min if cfg.audio_crowd_enabled else None,
+                                            crowd_veto=cfg.audio_crowd_veto and has_crowd)
         rule_norm = c.rule_score / max_rule
         vs = vlm_score(v, is_goal)
         if vs is not None:
@@ -528,6 +550,24 @@ def generate_highlights(
         sig.curves.pop("soccerhigh", None)
         sig.soccerhigh_segments = []
 
+    # 1c. Grada de AST (cheering / crowd / applause sobre el fondo): en cámara
+    # única separa la celebración de la protesta por una falta (§7.16).
+    if cfg.audio_crowd_enabled and sig.has_audio and not sig.has_crowd:
+        try:
+            stage("audio_crowd")
+            sig.audio_crowd = audio_crowd_curve(inputs.video, sig.n_bins, cfg.audio_crowd_model)
+            sig.save(signals_path)
+            logger.info("Grada AST: p99,5 = %.2f", float(np.percentile(sig.audio_crowd, 99.5)))
+        except Exception:                      # modelo o GPU no disponibles: se sigue sin ella
+            logger.exception("Grada AST no disponible: anclas y reglas sin ella")
+    if not cfg.audio_enabled:
+        # Sin audio (brazo de la comparativa §7.17): copia en memoria, la caché de señales queda intacta.
+        sig = dc_replace(sig, has_audio=False)
+    elif sig.has_audio and abs(cfg.audio_window_s - 15.0) > 1e-6:
+        # Otra ventana para la media del audio (3 s capta la celebración corta de un campo amateur, §7.17).
+        # Copia en memoria tras el último save: la caché guarda siempre la media de 15 s.
+        sig = dc_replace(sig, audio_sustained=sustained_from_rel(sig.audio_rel, cfg.audio_window_s))
+
     # 2. Candidatos (siempre se recalculan: es barato y depende de los pesos)
     stage("candidates")
     cands = build_candidates(sig, cfg)
@@ -603,17 +643,21 @@ def generate_highlights(
             key = _cand_key(c)
             entry = cache.get(key, {})
             if "judge" not in entry or not fresh(entry):
-                stage("vlm", done=k, total=len(to_judge))
-                verdict = ask(f"juicio {c.id}", judge_candidate, client, inputs.video, c.start_s, c.anchor_s,
-                              cfg.vlm_frames_judge, cfg.vlm_image_width)
-                if verdict is None:
-                    continue
-                entry = {"model": cfg.vlm_model, "version": PROMPT_VERSION, "judge": verdict}
-                cache[key] = entry
-                _write_json(cache_path, cache)
-                logger.info("VLM %s %s: %s (%.0f s)", c.id, hms(c.anchor_s),
-                            {k2: entry["judge"].get(k2) for k2 in ("is_goal", "excitement", "skill", "worth_highlight")},
-                            entry["judge"].get("_latency_s", 0.0))
+                prev = _cached_for_anchor(cache, c, "judge")
+                if prev is not None and fresh(prev):
+                    entry = cache[key] = dict(prev)
+                else:
+                    stage("vlm", done=k, total=len(to_judge))
+                    verdict = ask(f"juicio {c.id}", judge_candidate, client, inputs.video, c.start_s, c.anchor_s,
+                                  cfg.vlm_frames_judge, cfg.vlm_image_width)
+                    if verdict is None:
+                        continue
+                    entry = {"model": cfg.vlm_model, "version": PROMPT_VERSION, "judge": verdict}
+                    cache[key] = entry
+                    _write_json(cache_path, cache)
+                    logger.info("VLM %s %s: %s (%.0f s)", c.id, hms(c.anchor_s),
+                                {k2: entry["judge"].get(k2) for k2 in ("is_goal", "excitement", "skill", "worth_highlight")},
+                                entry["judge"].get("_latency_s", 0.0))
             judges[c.id] = entry["judge"]
             judged.append(c)
 
@@ -645,6 +689,11 @@ def generate_highlights(
         key = _cand_key(c)
         entry = cache.setdefault(key, {"model": cfg.vlm_model, "version": PROMPT_VERSION})
         if not entry.get("end", {}).get("kinds") or not fresh(entry):
+            prev = _cached_for_anchor(cache, c, "end")
+            if prev is not None and fresh(prev) and prev["end"].get("kinds"):
+                entry["end"] = prev["end"]
+                entry["model"], entry["version"] = cfg.vlm_model, PROMPT_VERSION
+                return entry["end"]
             stage("vlm_end")
             end = ask(f"fin {c.id}", refine_end, client, inputs.video, c.anchor_s, cfg.post_max_s, cfg.vlm_end_step_s,
                       cfg.vlm_frames_end, cfg.vlm_image_width, cfg.post_default_s)
@@ -664,7 +713,7 @@ def generate_highlights(
 
     # 4. Selección (con margen: el filtrado de solapes viene después)
     stage("select")
-    chosen = select_highlights(cands, judges, ranking, cfg, audio_informative(sig))
+    chosen = select_highlights(cands, judges, ranking, cfg, audio_informative(sig), has_crowd=sig.has_crowd)
 
     # 5. Límites finales (inicio del juicio, fin del VLM), duración, solapes y fusiones
     for item in chosen:
@@ -734,6 +783,7 @@ def generate_highlights(
                 "api": cfg.vlm_api if client is not None else None,
                 "degraded": client is not None and vlm_state["failed"] > 0, "n_failed_calls": vlm_state["failed"]},
         "has_audio": sig.has_audio, "audio_informative": audio_informative(sig), "n_candidates": len(cands),
+        "audio": {"enabled": cfg.audio_enabled, "anchor_mode": cfg.audio_anchor_mode, "crowd": sig.has_crowd},
         "scoreboard": timeline.to_dict() if timeline is not None else None,
         "vjepa": {"used": vjepa_used},
         "soccerhigh": soccerhigh_info,

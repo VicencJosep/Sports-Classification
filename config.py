@@ -372,9 +372,27 @@ class HighlightsConfig:
     # Anclas (momento clave)
     shot_min_score: float = 0.08            # curva SHOT (o "Shots on/off target" de SoccerNet)
     goal_min_score: float = 0.02            # curva GOAL (o "Goal" de SoccerNet)
-    audio_min_sustained_db: float = 6.0     # media 15 s del audio sobre la mediana móvil de 5 min
+    audio_min_sustained_db: float = 6.0     # media audio_window_s del audio sobre la mediana móvil de 5 min
+    audio_window_s: float = 15.0            # ventana de esa media: 15 s griterío de estadio; 3 s celebración amateur
     audio_min_actions: int = 3              # acciones de balón en ±30 s: balón en juego (no descanso)
     anchor_merge_s: float = 15.0            # anclas más cercanas son la misma jugada
+    time_range_s: tuple[float, float] | None = None  # solo anclas en este tramo (evaluación de una parte anotada)
+    # Audio (docs/comparativa_benchmark.md §7.15-7.17). audio_enabled=False ignora el audio del todo (anclas,
+    # rasgos, cola del clip y decisión de gol). audio_anchor_mode: "fixed" = picos de audio sostenido por encima
+    # de audio_min_sustained_db; "relative" = los audio_peaks_per_hour picos más altos de cada partido (el nivel
+    # depende del micrófono: 6 dB fijos dan 2 picos en La Roca y 11 en Vandalia). audio_crowd_enabled añade la
+    # señal de grada de AST (AudioSet: cheering / crowd / applause en log-probabilidad sobre la mediana móvil de
+    # 5 min; ~4 min de GPU por partido, cacheada en signals.npz), que separa celebración de protesta: anclas con
+    # el mismo modo, rasgo `crowd` de reglas, red de seguridad del VLM y voto de "gol probable".
+    audio_enabled: bool = True
+    audio_anchor_mode: str = "fixed"
+    audio_peaks_per_hour: float = 10.0
+    audio_crowd_enabled: bool = False
+    audio_crowd_model: str = "MIT/ast-finetuned-audioset-10-10-0.4593"
+    crowd_min_score: float = 3.0            # grada AST que es ancla en modo "fixed" (gol mediana 4,9-6,3; falta 1,3)
+    w_crowd: float = 0.25                   # reglas: por unidad de grada AST en [ancla - 2, ancla + 15] (tope 8)
+    goal_crowd_min: float = 3.0             # grada AST que, con celebración vista, hace "gol probable" (como goal_audio_min_db)
+    audio_crowd_veto: bool = False          # con grada calculada: RMS alto sin grada (< goal_crowd_min) NO es gol (protesta)
 
     # Jugada hacia atrás (cadena de acciones del equipo atacante)
     play_max_back_s: float = 35.0
