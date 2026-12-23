@@ -840,3 +840,15 @@
   bueno de lo malo (AUC 0,95 → 0,94; mejor umbral por clase 65,0 → 64,7) ni elige mejor la clase (86,9 % → 86,9 %: arregla 197,
   estropea 196); pierde eventos reales (sobre la raya 93,7 → 88,4 %; tiro 97 → 75 %, entrada 46 → 15 / 0 %). Las dos semillas
   coinciden; solo las posiciones de FOOTPASS con fuga mejoran el orden y la clase.
+- **2026-12-23 (noche) · Script para descargar y analizar partidos en otro servidor.** Petición del usuario: un script que
+  baje partidos y los analice en el servidor que tiene esta rama. Hecho: `scripts/partidos_youtube.sh` (host; lista
+  `output/partidos/partidos.txt` con `nombre | URL o fichero | inicio | fin`; yt-dlp y deno oficiales en
+  `output/partidos/bin/`; recorte con ffmpeg; mitad de fps si el vídeo va a 50-60; espera a `VRAM_MB` libres en `GPU`;
+  contenedor temporal con 8 GB de `/dev/shm` si el fijo tiene 64 MB; reanudable) y `scripts.acciones_audio --video
+  --output-dir` (el análisis sin tracking de siempre sobre un vídeo suelto, sin backend, más `eventos.csv`). Probado en
+  el servidor de la 4060 Ti: descarga real de un vídeo corto (10 s), recorte de 4 min de La Roca y análisis completo con las
+  cachés de T-DEED cortadas de las del partido (52 acciones, 2 eventos). **No probado**: la pasada de T-DEED (aquí no
+  están los pesos de `SNB_tv3`; el script lo comprueba antes de descargar) ni el marcador con el VLM (red cortada en la
+  prueba para no cargar Ollama en una GPU ocupada por otros). Trampas: el `yt-dlp` de `pip` con Python 3.10 es antiguo y
+  no resuelve el reto de YouTube (1 min 50 s y solo 360p), de ahí los binarios; AST va en media precisión y en CPU no
+  termina. Este servidor queda en `exp/camara-amateur`; `exp/audio-highlights` está subida (commit `52dd1cd`).

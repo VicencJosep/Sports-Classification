@@ -41,6 +41,11 @@ docker exec -w /app -e PYTHONPATH=/app Sports-Classification python -m analytics
   `CUDA_VISIBLE_DEVICES=1 python -m scripts.acciones_audio <partido>:<parte> ...`. Calcula las cachés de T-DEED y de audio,
   escribe la telemetría (acciones sin jugador, eventos, goles por marcador y eventos de audio), deja la parte como completada y
   la reingiere en el backend. El análisis normal posterior reutiliza esas cachés.
+- Partidos nuevos sin backend, de la URL al resultado: `scripts/partidos_youtube.sh` (host). Lee `output/partidos/partidos.txt`
+  (`nombre | URL o fichero | inicio | fin`), baja cada vídeo con yt-dlp y deno propios (`output/partidos/bin/`), recorta el
+  tramo indicado, espera a que la GPU tenga memoria y lanza `scripts.acciones_audio --video`. Deja
+  `output/partidos/<nombre>/analisis/{eventos.csv,telemetry.json,audio_events.json}`. Reanudable; `GPU`, `VRAM_MB` y `COOKIES`
+  por variable de entorno. Si el contenedor tiene `/dev/shm` de 64 MB usa uno temporal de la misma imagen con 8 GB.
 - Tests sin modelos: `docker exec -w /app Sports-Classification python -m pytest tests/test_audio_events.py -q`.
 - Subir un partido al backend y encolar el análisis: `scripts/backend_add_match.sh "<nombre>" "<local>" "<visitante>" <1.ª.mp4>
   [<2.ª.mp4>]` (una parte `full` o dos). Para recortar previa, descanso y entrevistas de un directo: `scripts/recorte_partido.py`

@@ -10,9 +10,16 @@ tracking) y los eventos de audio (``analytics/audio_events.py``, ``source="audio
 (``mode`` = ``full-match``, ``stage`` = ``acciones+audio``) y pide al backend que lo reingiera.
 
     CUDA_VISIBLE_DEVICES=1 python -m scripts.acciones_audio 36ef6d13ddb3bc2e:first-half 36ef6d13ddb3bc2e:second-half
+
+Con ``--video`` analiza un vídeo suelto, sin backend: deja ``telemetry.json``, ``audio_events.json`` y ``eventos.csv`` en
+``--output-dir`` (lo usa ``scripts/partidos_youtube.sh``).
+
+    CUDA_VISIBLE_DEVICES=1 python -m scripts.acciones_audio --video output/partidos/x/video.mp4 --output-dir output/partidos/x/analisis
 """
 from __future__ import annotations
 
+import argparse
+import csv
 import datetime
 import json
 import logging
@@ -34,26 +41,23 @@ STORAGE = Path("backend/storage")
 API = "http://localhost:8100/api"
 
 
-def run_part(match_id: str, part_id: str) -> None:
+def analyze_video(video: Path, out: Path, name: str) -> list:
+    """Cachés de T-DEED y audio, acciones, eventos y goles de ``video``; escribe ``out/telemetry.json`` y devuelve los eventos."""
     cfg = config.PipelineConfig()
     spot_cfg = cfg.ball_spotting
-    run_path = STORAGE / "outputs" / match_id / part_id / "run.json"
-    run = json.loads(run_path.read_text())
-    video = STORAGE / "videos" / run["video_id"] / "source.mp4"
-    out = run_path.parent / "output"
     out.mkdir(parents=True, exist_ok=True)
     t0 = time.time()
 
     cache = ensure_pipeline_scores(video, spot_cfg)                     # SNB_tv3 + challenge2 (fundida)
-    log.info("%s/%s: T-DEED de producción listo (%.0f s)", match_id, part_id, time.time() - t0)
+    log.info("%s: T-DEED de producción listo (%.0f s)", name, time.time() - t0)
     comp = cfg.audio_events.companion_model
     if comp and not scores_cache_path(video, comp).exists():
         sp = TDEEDSpotter(comp, spot_cfg.repo_dir, spot_cfg.checkpoints_dir)
         sp.ensure_scores(video, scores_cache_path(video, comp))
         sp.release()
-    log.info("%s/%s: compañero %s listo (%.0f s)", match_id, part_id, comp, time.time() - t0)
+    log.info("%s: compañero %s listo (%.0f s)", name, comp, time.time() - t0)
     ensure_audio_features(video, "cuda")
-    log.info("%s/%s: audio listo (%.0f s)", match_id, part_id, time.time() - t0)
+    log.info("%s: audio listo (%.0f s)", name, time.time() - t0)
 
     scores = read_scores(cache)
     labels = spot_cfg.tdeed_event_labels
@@ -72,14 +76,34 @@ def run_part(match_id: str, part_id: str) -> None:
     try:
         from analytics.goals import confirm_goals
         tel.events, tel.goals = confirm_goals(video, out, tel.events, cfg.highlights)
-        log.info("%s/%s: goles confirmados %s", match_id, part_id, [g["t_s"] for g in (tel.goals or {}).get("confirmed", [])])
+        log.info("%s: goles confirmados %s", name, [g["t_s"] for g in (tel.goals or {}).get("confirmed", [])])
     except Exception:  # noqa: BLE001 - sin tracking puede faltar algo; los goles por audio siguen
         log.exception("confirm_goals falló; se sigue sin goles por marcador")
     tel.events, summary = add_audio_events(video, out, tel.events, tel.ball_actions, cfg.audio_events, spot_cfg,
                                            goals_summary=tel.goals)
     tel_path.write_text(json.dumps(tel.to_telemetry(), indent=2))
-    log.info("%s/%s: %d acciones, %d eventos (audio: %d goles, %d tiros) en %.0f s", match_id, part_id, len(actions),
+    log.info("%s: %d acciones, %d eventos (audio: %d goles, %d tiros) en %.0f s", name, len(actions),
              len(tel.events), summary["n_goals"], summary["n_shots"], time.time() - t0)
+    return tel.events
+
+
+def write_events_csv(events: list, path: Path) -> None:
+    """Lista de eventos para revisar a mano; se escribe la última, así que marca el análisis como terminado."""
+    tmp = path.with_name(path.name + ".tmp")
+    with open(tmp, "w", newline="") as f:
+        w = csv.writer(f)
+        w.writerow(["minuto", "segundo", "evento", "confianza", "origen"])
+        for e in events:
+            t = (e.start_s + e.end_s) / 2
+            w.writerow([f"{int(t) // 60}:{int(t) % 60:02d}", f"{t:.1f}", e.label, f"{e.peak_confidence:.3f}",
+                        e.source or e.goal_source or "spotter"])
+    tmp.replace(path)
+
+
+def run_part(match_id: str, part_id: str) -> None:
+    run_path = STORAGE / "outputs" / match_id / part_id / "run.json"
+    run = json.loads(run_path.read_text())
+    analyze_video(STORAGE / "videos" / run["video_id"] / "source.mp4", run_path.parent / "output", f"{match_id}/{part_id}")
 
     now = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     run.update(status="completed", stage=None, error=None, exit_code=0, pid=None, finished_at=now,
@@ -91,7 +115,17 @@ def run_part(match_id: str, part_id: str) -> None:
 
 
 if __name__ == "__main__":
-    for item in sys.argv[1:]:
+    ap = argparse.ArgumentParser(description="Análisis rápido sin tracking: acciones, goles y tiros")
+    ap.add_argument("parts", nargs="*", metavar="partido:parte", help="partes del backend")
+    ap.add_argument("--video", type=Path, help="vídeo suelto, sin backend")
+    ap.add_argument("--output-dir", type=Path, help="carpeta de resultados de --video")
+    args = ap.parse_args()
+    if bool(args.video) != bool(args.output_dir) or bool(args.video) == bool(args.parts):
+        ap.error("indica partes del backend o bien --video con --output-dir")
+    if args.video:  # sin try: el que llama necesita el código de salida
+        write_events_csv(analyze_video(args.video, args.output_dir, args.output_dir.parent.name), args.output_dir / "eventos.csv")
+        sys.exit(0)
+    for item in args.parts:
         m, p = item.split(":")
         try:
             run_part(m, p)
