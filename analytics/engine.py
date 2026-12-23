@@ -343,6 +343,7 @@ class EventSpan:
     estimated: bool = False            # clase emitida sin verdad medida (p.ej. falta): la UI lo enseña como estimación
     goal_source: Optional[str] = None  # solo goles (analytics/goals.py): scoreboard, kickoff o tdeed
     score: Optional[list[int]] = None  # marcador tras el gol [local, visitante] si lo confirmó el rótulo
+    source: Optional[str] = None       # "audio": lo añadió o reetiquetó analytics/audio_events.py (el frontend lo marca)
 
     def to_telemetry(self) -> dict:
         return asdict(self)

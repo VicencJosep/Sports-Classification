@@ -156,8 +156,9 @@ def main() -> None:
         f"{a.per_step} clip/pasada/GPU, acumulación {a.acc_grad} -> {a.per_step * world * a.acc_grad} clips por paso")
     train_ds = ClipSampler(train_c, a.clips_per_epoch, parse_mix(a.mix), a.p_event, a.seed, rank, world)
     val_ds = FixedClips(val_c, a.val_clips, a.seed, rank, world)
+    # sin workers persistentes, para que vean el `train_ds.epoch` de cada época (§7.45 §5)
     train_dl = DataLoader(train_ds, batch_size=a.per_step, shuffle=False, num_workers=a.workers, pin_memory=True,
-                          persistent_workers=a.workers > 0, prefetch_factor=4 if a.workers else None, drop_last=True)
+                          persistent_workers=False, prefetch_factor=4 if a.workers else None, drop_last=True)
     val_dl = DataLoader(val_ds, batch_size=a.per_step, shuffle=False, num_workers=min(a.workers, 6), pin_memory=True)
 
     out = OUT_ROOT / a.name

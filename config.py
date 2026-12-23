@@ -501,6 +501,36 @@ class HighlightsConfig:
 
 
 @dataclass(frozen=True)
+class AudioEventsConfig:
+    """Eventos añadidos por el audio (analytics/audio_events.py), medidos en §7.36 de la comparativa: candidatos = picos
+    de griterío (umbral relativo por partido) con balón en juego; «tiro» si un spotter pone SHOT ≥ shot_min justo antes y
+    no hubo silbato; «gol» si además la grada de AST (cheering/crowd/applause) sube ≥ goal_crowd_min. Los eventos que salen
+    de aquí llevan ``source="audio"`` y el frontend los marca. Umbrales elegidos sobre los 4 partidos amateur anotados."""
+
+    enabled: bool = True
+    companion_model: str = "SNB_pano1"      # segundo spotter cuyo SHOT/GOAL se mira en el pico (ve el tiro lejano amateur); "" = ninguno
+    peaks_per_hour: float = 20.0            # presupuesto de picos de audio (media de 3 s sobre la mediana móvil de 5 min)
+    peak_sep_s: float = 20.0
+    peak_min_db: float = 4.0                # altura mínima del pico (media de 3 s): los goles medidos dan 9,7-20 dB
+    min_actions: int = 3                    # acciones de balón en [pico − 90 s, pico + 30 s]: balón en juego (fuera quedan
+    in_play_before_s: float = 90.0          # calentamiento, descanso y megafonía; la ventana es ancha porque tras un gol
+    in_play_after_s: float = 30.0           # la celebración deja 30-60 s sin acciones)
+    window_before_s: float = 12.0           # el spotter se mira en [pico − antes, pico + después]: la grada reacciona después
+    window_after_s: float = 2.0
+    shot_min: float = 0.10                  # SHOT del spotter de producción o del compañero en la ventana
+    whistle_max: float = 0.25               # racha de silbato (tramas/20) en [pico − 12, pico + 1]: una parada, no una ocasión
+    goal_crowd_min: float = 4.0             # grada de AST relativa en [pico − 8, pico + 2] para llamarlo gol (goles 2,8-9,1; mediana 6)
+    goal_whistle_max: float = 0.10
+    goal_companion_min: float = 0.03        # GOAL del compañero en [pico − 12, pico + 5]: responde (0,03-0,13) en 8 de los 9 goles
+                                            # medidos y queda en 0,01-0,02 en las ocasiones muy celebradas que no son gol
+    goal_respects_scoreboard: bool = True   # con rótulo de marcador leído de forma fiable, un gol de audio sin cambio de
+    scoreboard_min_valid: float = 0.8       # marcador en [t − 5, t + 60] s se queda en tiro (fiable = ≥ 80 % de lecturas válidas)
+    dedup_shot_s: float = 5.0               # ya hay tiro o gol del pipeline a esta distancia: no se añade
+    dedup_goal_s: float = 30.0              # ya hay gol a esta distancia: no se añade otro
+    ast_model: str = "MIT/ast-finetuned-audioset-10-10-0.4593"
+
+
+@dataclass(frozen=True)
 class PipelineConfig:
     """Configuración raíz que main.py pasará a cada módulo."""
 
@@ -514,4 +544,5 @@ class PipelineConfig:
     full_match: FullMatchConfig = field(default_factory=FullMatchConfig)
     publisher: PublisherConfig = field(default_factory=PublisherConfig)
     highlights: HighlightsConfig = field(default_factory=HighlightsConfig)
+    audio_events: AudioEventsConfig = field(default_factory=AudioEventsConfig)
     outputs_dir: Path = OUTPUTS_DIR

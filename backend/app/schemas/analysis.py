@@ -58,6 +58,7 @@ class MatchEvent(BaseModel):
     estimated: bool = False     # clase sin verdad medida (p.ej. foul): la UI la enseña como "estimado"
     goal_source: str | None = None   # solo goles: scoreboard (cambio del marcador), kickoff (saque de centro) o tdeed
     score: list[int] | None = None   # marcador [local, visitante] tras el gol, si lo confirmó el rótulo
+    source: str | None = None        # "audio": lo añadió o reetiquetó la cadena de audio (analytics/audio_events.py)
 
 
 class BallAction(BaseModel):

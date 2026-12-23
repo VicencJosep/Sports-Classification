@@ -1,0 +1,100 @@
+"""Análisis rápido de una parte sin tracking: acciones de balón y eventos de T-DEED, goles por marcador y eventos por
+audio. Deja la parte como «completada» en el backend para verla en el visor; el tracking (jugadores, equipos,
+homografía) se hace después con el análisis normal, que reutiliza todas estas cachés.
+
+Por parte (``<match>:<part>``, la lee del backend): calcula si faltan las cachés de T-DEED de producción
+(``SNB_tv3`` + ``challenge2``), la del compañero de audio (``SNB_pano1``) y los rasgos de audio; escribe
+``outputs/<match>/<part>/output/telemetry.json`` con las acciones sin jugador (``tracker_id = -1``), los eventos con los
+umbrales automáticos, los goles confirmados por el marcador (``analytics/goals.py``, sin saque de centro porque no hay
+tracking) y los eventos de audio (``analytics/audio_events.py``, ``source="audio"``); marca ``run.json`` como completado
+(``mode`` = ``full-match``, ``stage`` = ``acciones+audio``) y pide al backend que lo reingiera.
+
+    CUDA_VISIBLE_DEVICES=1 python -m scripts.acciones_audio 36ef6d13ddb3bc2e:first-half 36ef6d13ddb3bc2e:second-half
+"""
+from __future__ import annotations
+
+import datetime
+import json
+import logging
+import sys
+import time
+import urllib.request
+from dataclasses import asdict
+from pathlib import Path
+
+import config
+from analytics.audio_events import add_audio_events
+from analytics.audio_features import ensure_audio_features
+from analytics.engine import FullMatchTelemetry, PossessionChangeAction, calibrate_spot_thresholds, spotted_ball_actions, spotted_event_spans
+from core.ball_spotting import TDEEDSpotter, ensure_pipeline_scores, read_scores, scores_cache_path
+
+logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+log = logging.getLogger("acciones_audio")
+STORAGE = Path("backend/storage")
+API = "http://localhost:8100/api"
+
+
+def run_part(match_id: str, part_id: str) -> None:
+    cfg = config.PipelineConfig()
+    spot_cfg = cfg.ball_spotting
+    run_path = STORAGE / "outputs" / match_id / part_id / "run.json"
+    run = json.loads(run_path.read_text())
+    video = STORAGE / "videos" / run["video_id"] / "source.mp4"
+    out = run_path.parent / "output"
+    out.mkdir(parents=True, exist_ok=True)
+    t0 = time.time()
+
+    cache = ensure_pipeline_scores(video, spot_cfg)                     # SNB_tv3 + challenge2 (fundida)
+    log.info("%s/%s: T-DEED de producción listo (%.0f s)", match_id, part_id, time.time() - t0)
+    comp = cfg.audio_events.companion_model
+    if comp and not scores_cache_path(video, comp).exists():
+        sp = TDEEDSpotter(comp, spot_cfg.repo_dir, spot_cfg.checkpoints_dir)
+        sp.ensure_scores(video, scores_cache_path(video, comp))
+        sp.release()
+    log.info("%s/%s: compañero %s listo (%.0f s)", match_id, part_id, comp, time.time() - t0)
+    ensure_audio_features(video, "cuda")
+    log.info("%s/%s: audio listo (%.0f s)", match_id, part_id, time.time() - t0)
+
+    scores = read_scores(cache)
+    labels = spot_cfg.tdeed_event_labels
+    th = calibrate_spot_thresholds(scores, spot_cfg, labels)
+    spotted = spotted_ball_actions(scores, th.action_min_score, spot_cfg.action_nms_s)
+    actions = [PossessionChangeAction(frame_idx=a.frame_idx, tracker_id=-1, label=a.label, confidence=a.score,
+                                      probabilities=a.probabilities, is_background=False, spot_score=a.score) for a in spotted]
+    nms_of = {label: nms for label, _, nms in spot_cfg.event_params}
+    params = {label: (th.event_min_scores[label], nms_of[label]) for label in labels}
+    events = spotted_event_spans(scores, params, spot_cfg.event_smooth_frames, spot_cfg.tdeed_estimated_event_labels)
+    n_frames = int(len(scores.probs) * scores.stride)
+    tel = FullMatchTelemetry(source_video=str(video), events=sorted(events, key=lambda e: e.start_s), ball_actions=actions,
+                             n_frames=n_frames, n_possession_changes=len(actions), spot_thresholds=asdict(th))
+    tel_path = out / "telemetry.json"
+    tel_path.write_text(json.dumps(tel.to_telemetry(), indent=2))
+    try:
+        from analytics.goals import confirm_goals
+        tel.events, tel.goals = confirm_goals(video, out, tel.events, cfg.highlights)
+        log.info("%s/%s: goles confirmados %s", match_id, part_id, [g["t_s"] for g in (tel.goals or {}).get("confirmed", [])])
+    except Exception:  # noqa: BLE001 - sin tracking puede faltar algo; los goles por audio siguen
+        log.exception("confirm_goals falló; se sigue sin goles por marcador")
+    tel.events, summary = add_audio_events(video, out, tel.events, tel.ball_actions, cfg.audio_events, spot_cfg,
+                                           goals_summary=tel.goals)
+    tel_path.write_text(json.dumps(tel.to_telemetry(), indent=2))
+    log.info("%s/%s: %d acciones, %d eventos (audio: %d goles, %d tiros) en %.0f s", match_id, part_id, len(actions),
+             len(tel.events), summary["n_goals"], summary["n_shots"], time.time() - t0)
+
+    now = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    run.update(status="completed", stage=None, error=None, exit_code=0, pid=None, finished_at=now,
+               command=["python", "-m", "scripts.acciones_audio", f"{match_id}:{part_id}"])
+    run_path.write_text(json.dumps(run, indent=2))
+    req = urllib.request.Request(f"{API}/matches/{match_id}/parts/{part_id}/reingest", method="POST")
+    with urllib.request.urlopen(req, timeout=120) as r:
+        log.info("%s/%s: reingerido en el backend (%s)", match_id, part_id, r.status)
+
+
+if __name__ == "__main__":
+    for item in sys.argv[1:]:
+        m, p = item.split(":")
+        try:
+            run_part(m, p)
+        except Exception:  # noqa: BLE001 - una parte rota no para las demás
+            log.exception("%s falló", item)
+    log.info("FIN")

@@ -43,6 +43,7 @@ def to_events(raw: dict, duration_s: float) -> list[MatchEvent]:
                     estimated=bool(e.get("estimated", False)),
                     goal_source=e.get("goal_source"),
                     score=e.get("score"),
+                    source=e.get("source"),
                 )
                 for i, e in enumerate(spans)
             ]

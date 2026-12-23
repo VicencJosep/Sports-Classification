@@ -69,6 +69,11 @@ ANCHORS = {
     "7.30": {"footpass": {1: 0.05, 2: 0.09, 3: 0.07, 4: 0.03, 5: -0.08, 6: 0.04, 7: 0.04, 8: 0.04}, "soccertrack": 0.24},
 }
 OFF = ANCHORS["7.03"]  # main() lo cambia con --anchors
+# Receta de §7.38 (opciones de main): clases que FOOTPASS deja de declarar completas (--footpass-incompletas) y qué eventos
+# de FOOTPASS sin el ejecutor en plano pasan de positivo a «ignorar» ±1 s (--footpass-invisibles: g2 = fotograma sin
+# ninguna caja, repetición o primer plano; g2g3 = además el ejecutor sin caja con otros jugadores en plano).
+FOOTPASS_INCOMPLETE: set[str] = set()
+FOOTPASS_INVISIBLE = "none"
 SOCCERTRACK_COMPLETE = [c for c in BAS if c not in ("OUT", "HEADER")]
 SOCCERTRACK_SPLIT = {"117093": "valid", "132877": "valid", "128057": "test", "132831": "test"}
 SNBAS_SPLIT = {"Middlesbrough": "valid", "Reading": "test", "Stoke": "test"}
@@ -141,21 +146,29 @@ def footpass() -> list[dict]:
             m = re.match(r"(game_\d+)_H(\d)", key)
             games[m.group(1)].append((int(m.group(2)), key))
         for game, halves in sorted(games.items(), key=lambda kv: int(kv[0].split("_")[1])):
-            evs = []
+            evs, ignore = [], []
             for half, key in sorted(halves):
                 d = f[key][()]            # la parte entera en memoria (~90 MB): leer fila a fila es lentísimo
                 cls = d[:, 13].astype(int)
+                box = ~np.isnan(d[:, 9]) & (np.nan_to_num(d[:, 11]) > 0)
+                framed = set(d[box, 0].astype(int).tolist())          # fotogramas con alguna caja de jugador
                 for i in np.nonzero(cls)[0]:
                     row = d[i]
                     name, targets, w, _ = FOOTPASS_MAP[int(row[13])]
                     off = OFF["footpass"][int(row[13])]
+                    vis = "g1" if box[i] else ("g3" if int(row[0]) in framed else "g2")
+                    if (FOOTPASS_INVISIBLE == "g2" and vis == "g2") or (FOOTPASS_INVISIBLE == "g2g3" and vis != "g1"):
+                        ignore.append({"t": round(float(row[0]) / FOOTPASS_FPS + off, 3), "half": half, "radius_s": 1.0,
+                                       "label": name, "visibilidad": vis})
+                        continue
                     evs.append(event(float(row[0]) / FOOTPASS_FPS + off, half, name, targets, w,
                                      frame=int(row[0]), player_id=int(row[1]), shirt=int(row[3]), role=int(row[4]),
                                      x=round(float(row[5]), 2), y=round(float(row[6]), 2)))
             out.append({"source": "footpass", "split": split, "match": game, "fps": FOOTPASS_FPS,
                         "video": {"1": str(base / vdir / f"{game}.mp4"), "2": str(base / vdir / f"{game}.mp4")},
                         "single_video": True, "time_reference": "vídeo entero (frame continuo / 25)",
-                        "complete": FOOTPASS_COMPLETE, "events": evs})
+                        "complete": [c for c in FOOTPASS_COMPLETE if c not in FOOTPASS_INCOMPLETE], "events": evs,
+                        "ignore": ignore})
     return out
 
 
@@ -221,9 +234,14 @@ def main() -> None:
     ap.add_argument("--anchors", default="7.03", choices=list(ANCHORS), help="desfases por fuente (ver ANCHORS)")
     ap.add_argument("--out", default=None, help="otra carpeta de salida (el entrenador la toma de SPOTTER_TV_LABELS); el "
                     "resumen va a output/spotter_tv/etiquetas_resumen_<carpeta>.md")
+    ap.add_argument("--footpass-incompletas", nargs="*", default=[], choices=BAS,
+                    help="clases BAS que FOOTPASS deja de declarar completas (§7.38: BALL PLAYER BLOCK, PLAYER SUCCESSFUL TACKLE)")
+    ap.add_argument("--footpass-invisibles", default="none", choices=["none", "g2", "g2g3"],
+                    help="eventos de FOOTPASS sin el ejecutor en plano que pasan a «ignorar» ±1 s (§7.38 §2.1b)")
     args = ap.parse_args()
-    global OFF, OUT_DIR, SUMMARY
+    global OFF, OUT_DIR, SUMMARY, FOOTPASS_INCOMPLETE, FOOTPASS_INVISIBLE
     OFF = ANCHORS[args.anchors]
+    FOOTPASS_INCOMPLETE, FOOTPASS_INVISIBLE = set(args.footpass_incompletas), args.footpass_invisibles
     if args.out:
         OUT_DIR = Path(args.out)
         SUMMARY = SUMMARY.with_name(f"etiquetas_resumen_{OUT_DIR.name}.md")

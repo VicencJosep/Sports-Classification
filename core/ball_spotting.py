@@ -345,6 +345,13 @@ class TDEEDSpotter:
             if not args_json.exists():
                 raise ValueError(f"Modelo T-DEED desconocido: {model_name} (conocidos: {sorted(_CONFIG_OF)})")
             _CONFIG_OF[model_name] = json.loads(args_json.read_text()).get("config", "SoccerNetBall_challenge2")
+        # Resolución de entrada: la de SoccerNet Ball salvo que el afinado se entrenase a otra (`--size WxH` en su args.json).
+        # Los pesos de RegNetY + GSF no dependen del tamaño; la longitud del clip va en la config (`clip_len`).
+        self._frame_size: tuple[int, int] = FRAME_SIZE
+        args_json = Path(checkpoints_dir) / model_name / "args.json"
+        if args_json.exists() and json.loads(args_json.read_text()).get("size"):
+            w, h = json.loads(args_json.read_text())["size"].lower().split("x")
+            self._frame_size = (int(w), int(h))
 
         self.model_name = model_name
         self._torch = torch
@@ -364,7 +371,7 @@ class TDEEDSpotter:
             classes = load_classes(os.path.join("data", "soccernetball", "class.txt"))
             pretrain_classes = load_classes(os.path.join("data", cfg["pretrain"]["dataset"], "class.txt"))
 
-            logger.info("Cargando T-DEED (%s) ...", model_name)
+            logger.info("Cargando T-DEED (%s, %dx%d, clip de %d) ...", model_name, *self._frame_size, cfg["clip_len"])
             self._model = TDEEDModel(args=args)
             # Entrenado a la vez con SoccerNet (17 clases): dos cabezas. La de
             # acciones de balón es la primera.
@@ -415,7 +422,7 @@ class TDEEDSpotter:
 
         dataset = ActionSpotInferenceDataset(
             str(source_video), clip_len=self._clip_len, overlap_len=self._clip_len // 4 * 3,
-            stride=STRIDE, dataset="soccernetball", size=FRAME_SIZE,
+            stride=STRIDE, dataset="soccernetball", size=self._frame_size,
         )
         loader = DataLoader(dataset, batch_size=self._batch_size, shuffle=False, num_workers=1, pin_memory=True)
         n = dataset._video_len // STRIDE

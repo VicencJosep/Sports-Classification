@@ -424,6 +424,23 @@ def _run_full_match(args: argparse.Namespace, cfg: config.PipelineConfig) -> Non
         with open(telemetry_path, "w") as f:
             json.dump(telemetry.to_telemetry(), f, indent=2)
 
+    # Audio (griterío + silbato + spotter en el pico): tiros y goles que el spotter no emitió, con source="audio".
+    if not args.skip_events and not args.skip_audio_events and cfg.audio_events.enabled:
+        from analytics.audio_events import add_audio_events
+
+        try:
+            telemetry.events, audio_summary = add_audio_events(
+                args.source, output_dir, telemetry.events, telemetry.ball_actions, cfg.audio_events, cfg.ball_spotting,
+                device=args.device or "cuda", goals_summary=telemetry.goals,
+            )
+        except Exception:  # noqa: BLE001 - el audio es complementario: no tumba un análisis ya hecho
+            logger.exception("La etapa de audio falló; se deja la telemetría sin eventos de audio")
+        else:
+            logger.info("Audio: %d candidatos, %d goles y %d tiros añadidos", audio_summary["n_candidates"],
+                        audio_summary["n_goals"], audio_summary["n_shots"])
+            with open(telemetry_path, "w") as f:
+                json.dump(telemetry.to_telemetry(), f, indent=2)
+
     if not args.skip_render and cfg.full_match.render_video:
         final_path = output_dir / "final.mp4"
         render_match_video(
@@ -483,6 +500,8 @@ def main() -> None:
     parser.add_argument("--skip-scoreboard", action="store_true",
                         help="Solo --mode full-match: no leer el marcador con el VLM para confirmar goles "
                              "(queda el saque de centro; ver analytics/goals.py)")
+    parser.add_argument("--skip-audio-events", action="store_true",
+                        help="No añadir tiros ni goles por audio (analytics/audio_events.py; config.AudioEventsConfig)")
     parser.add_argument("--skip-render", action="store_true", help="No escribir final.mp4, solo telemetry.json")
     parser.add_argument("--trace-length", type=int, default=None,
                         help="Frames de estela por jugador en el vídeo final (0 = solo el círculo, sin estela); "

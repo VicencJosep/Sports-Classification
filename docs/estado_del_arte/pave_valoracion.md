@@ -4,7 +4,9 @@ Valoración sin experimentos (0 GPU). Fuentes: `docs/estado_del_arte/papers/Socc
 técnico de PAVE ([arXiv 2606.28389](https://arxiv.org/abs/2606.28389), 2 páginas), el paper de FOOTPASS
 ([arXiv 2511.16183](https://arxiv.org/abs/2511.16183)), el repo de los baselines (`JeremieOchin/FOOTPASS`) y nuestras
 medidas de §7.7, §7.12, §7.14 y §7.15 de `docs/comparativa_benchmark.md`. Convenciones: [P] publicado, [M] medido por
-nosotros, [NV] no verificado / estimado.
+nosotros, [NV] no verificado / estimado. El informe de PAVE está en `papers/PAVE-2606.28389v1.md` y los **esquemas**
+(v2 del 21-12: cuatro láminas comparadas PAVE / nuestra cadena con explicación en llano, en PDF, Word, SVG y PNG) en
+`pave_esquema/` (`scripts/esquema_comparado/`, cifras en su `HECHOS.md`; la v1 del 18-12 en `pave_esquema/v1/`).
 
 ## 0. Respuesta corta
 
@@ -34,6 +36,8 @@ nosotros, [NV] no verificado / estimado.
   amateur el **umbral que viaja** entre partidos mejora (La Roca con umbral de Vandalia 44 → 49-51, con el ensemble o con el fondo 0,05
   solo) y el **tiro por máximo** de los spotters une lo que ve cada uno (La Roca 8 / 11 al 50 % frente a 5 / 11 de producción). Vía
   PAVE cerrada; el umbral por clase ajustado en val, que PAVE descarta por sobreajuste, tampoco suma en `SNB_tv3` (82,1 frente a 82,3).
+- **Actualización 2026-12-18 (§7.41, medido)**: la palanca sí era el estado del juego. Una segunda etapa aprendida (atención entre los 22 jugadores + transformer temporal) sobre las curvas de `SNB_tv3` congelado y las posiciones tácticas de FOOTPASS da **66,7** de Macro-F1@0,15 en FOOTPASS val frente a 61,3 del mismo modelo sin posiciones, 54,7 de producción y 60,9 de PAVE. Lo que §7.24 §2b midió (+1,2) era el método (rasgos a mano + árbol), no la señal. Pendiente: cuánto sobrevive con nuestro tracking (pasos 2-3).
+- **Actualización 2026-12-19 (§7.42-7.43, medido)**: la mayor parte de esa ganancia es **fuga de la etiqueta en los datos tácticos de FOOTPASS**: los jugadores sin caja están imputados con anclas en los eventos anotados (codos de aceleración ×5 en los eventos; la posición del ejecutor coincide con la anotada aunque nadie lo vea) y el modelo la lee en repeticiones y primeros planos (recall 48 → 82). Con una imputación honesta quedan +1-2 puntos, al borde del ruido. PAVE usa los mismos datos tácticos en su DST, así que parte de su ventaja tiene el mismo origen: no hay que imitarla. La segunda etapa solo sobre curvas (61,9) tampoco viaja fuera de FOOTPASS (§7.43: Middlesbrough −1,5 de F1, amateur −10-20). Vía cerrada.
 
 ## 1. Qué es PAVE [P]
 
@@ -56,7 +60,9 @@ Cifras [P], Macro-F1 (validación = las 6 mitades de game_18/24/47, las mismas q
 
 Lo que el informe **no** da: pérdidas, muestreo de clips, longitud de ventana del TAAD, horas de GPU, optimizador del
 TAAD, y ningún código ni pesos (comprobado en §7.7). Las ablaciones se apoyan en 6 mitades de validación; la distancia
-val → challenge pasa de ~6 puntos (modelo solo) a ~2 (ensemble), es decir, el ensemble es sobre todo reducción de varianza.
+val → challenge es 5,5 con el DST sobre el TAAD mejorado, 1,6 con el mejor modelo solo y 2,0 con el ensemble (tabla 1): el
+ensemble no acorta la distancia (el «~6 → ~2» del informe compara con un modelo anterior), suma unos 4 puntos en val y en
+challenge (56,7 → 60,9 y 55,1 → 58,9). Corregido el 22-12.
 
 ## 2. La comparación en los mismos partidos [M] frente a [P]
 
@@ -86,7 +92,8 @@ partidos de la EFL de 2019:
 - **Empata o pierde donde la clase es visual y de contacto**: cabezazo (45 frente a 43-52), bloqueo (35 frente a 20-34),
   entrada (12 frente a 0-12). Son los límites que los propios autores y el resumen del challenge reconocen (tackle, oclusiones,
   huecos en los tracklets), y coinciden con nuestras clases raras.
-- Los baselines de FOOTPASS en test (Macro-F1 [P], calculada de sus F1 por clase): TAAD 23,8 → +GNN 34,5 → +DST 46,4. La
+- Los baselines de FOOTPASS en test (Macro-F1 [P], calculada de sus F1 por clase): TAAD 23,8 · TAAD + GNN 34,5 · TAAD + DST 46,4
+  (tres baselines separados, no una cadena; parte de lo que suman las posiciones puede ser la fuga de §7.42, sin medir). La
   visión por tracklet sola queda **por debajo de nuestros spotters de imagen completa** (43-48 fuera de dominio); las
   posiciones de los 22 jugadores valen +23 puntos. Esto es lo que decide qué trasladar.
 

@@ -11,6 +11,10 @@ numérico completo está en los tres resultados de benchmark de la rama:
 | §7.16 | En cámara única, ¿a qué eventos corresponden los picos de audio y qué eventos suenan? | `docs/comparativa_benchmark/7.16_audio_picos_eventos_amateur.md` |
 | §7.17 | En el pipeline real, ¿cuánto cambia el resumen con el audio apagado, el actual y el nuevo? | `docs/comparativa_benchmark/7.17_highlights_con_y_sin_audio_amateur.md` |
 
+**Nota (2026-12-14)**: este informe se escribió en otra máquina y su código no está en este repo. La continuación en este
+servidor, con los 4 partidos amateur, el silbato propio y los top-3 de los spotters en los picos, es
+`docs/comparativa_benchmark/7.36_audio_eventos_amateur.md` (rama `exp/audio-eventos`, `scripts/audio_eventos/`).
+
 Convenciones del repositorio: [M] medido aquí, [P] publicado por otros, [NV] no verificado (idea o propuesta sin medir).
 
 ## 0. Resumen

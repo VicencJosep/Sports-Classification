@@ -160,8 +160,9 @@ def main() -> None:
             f"{bs} clip/pasada/GPU, acumulación {acc_grad} -> {bs * world * acc_grad} clips por paso; clases AdaSpot {N_ADA - 1}")
     train_ds = ClipSampler(train_c, a.clips_per_epoch, parse_mix(a.mix), a.p_event, a.seed, rank, world, radi=a.radi)
     val_ds = FixedClips(val_c, a.val_clips, a.seed, rank, world, radi=a.radi)
+    # sin workers persistentes, para que vean el `train_ds.epoch` de cada época (§7.45 §5)
     train_dl = DataLoader(train_ds, batch_size=bs, shuffle=False, num_workers=a.workers, pin_memory=True,
-                          persistent_workers=a.workers > 0, prefetch_factor=4 if a.workers else None, drop_last=True)
+                          persistent_workers=False, prefetch_factor=4 if a.workers else None, drop_last=True)
     val_dl = DataLoader(val_ds, batch_size=bs, shuffle=False, num_workers=min(a.workers, 6), pin_memory=True)
 
     model, args = build_model(a.base, device)

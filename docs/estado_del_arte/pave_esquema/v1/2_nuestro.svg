@@ -1,0 +1,268 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1190pt" height="842pt" viewBox="0 0 1680 1188">
+<rect width="1680" height="1188" fill="#ffffff"/>
+<rect x="0.0" y="0.0" width="1680.0" height="78.0" rx="0" fill="#1c2a3a" stroke="#1c2a3a" stroke-width="1.6" opacity="1.0"/>
+<text x="28.0" y="34.0" font-family="Helvetica" font-size="25" fill="#fff" text-anchor="start" font-weight="bold">La misma cadena con nuestro T-DEED: SNB_tv3 en el papel del TAAD + segunda etapa «estado del juego» (§7.41)</text>
+<text x="28.0" y="60.0" font-family="Helvetica" font-size="13.5" fill="#cfd8e3" text-anchor="start">Lo verde sustituye a PAVE; lo gris tachado es de PAVE y no se usa. Mismos 3 partidos de validación y misma métrica (solo clase). Macro-F1@0,15: 66,7 (media de 2 semillas) frente a 60,9 de PAVE y 54,7 del spotter solo.</text>
+<text x="1652.0" y="1174.0" font-family="Helvetica" font-size="10.5" fill="#777" text-anchor="end" font-style="italic">Fuentes: 7.41_estado_juego_footpass.md · scripts/estado_juego/modelo.py · models/tdeed/SNB_tv3/args.json · T-DEED arXiv 2404.05392</text>
+<rect x="28.0" y="96.0" width="285.0" height="30.0" rx="6" fill="#555" stroke="#555" stroke-width="1.6" opacity="1.0"/>
+<text x="170.5" y="116.0" font-family="Helvetica" font-size="15" fill="#fff" text-anchor="middle" font-weight="bold">ENTRADA</text>
+<text x="170.5" y="142.0" font-family="Helvetica" font-size="11.5" fill="#555" text-anchor="middle" font-style="italic">vídeo nuestro; posiciones aún de FOOTPASS (techo)</text>
+<rect x="359.0" y="96.0" width="372.0" height="30.0" rx="6" fill="#2e7d4f" stroke="#2e7d4f" stroke-width="1.6" opacity="1.0"/>
+<text x="545.0" y="116.0" font-family="Helvetica" font-size="15" fill="#fff" text-anchor="middle" font-weight="bold">ETAPA 1 · T-DEED SNB_tv3</text>
+<text x="545.0" y="142.0" font-family="Helvetica" font-size="11.5" fill="#555" text-anchor="middle" font-style="italic">imagen completa, sin jugador · sustituye al TAAD</text>
+<rect x="777.0" y="96.0" width="478.0" height="30.0" rx="6" fill="#2e7d4f" stroke="#2e7d4f" stroke-width="1.6" opacity="1.0"/>
+<text x="1016.0" y="116.0" font-family="Helvetica" font-size="15" fill="#fff" text-anchor="middle" font-weight="bold">ETAPA 2 · «ESTADO DEL JUEGO»</text>
+<text x="1016.0" y="142.0" font-family="Helvetica" font-size="11.5" fill="#555" text-anchor="middle" font-style="italic">scripts/estado_juego/modelo.py · sustituye al DST</text>
+<rect x="1301.0" y="96.0" width="360.0" height="30.0" rx="6" fill="#2e7d4f" stroke="#2e7d4f" stroke-width="1.6" opacity="1.0"/>
+<text x="1481.0" y="116.0" font-family="Helvetica" font-size="15" fill="#fff" text-anchor="middle" font-weight="bold">SIN ENSEMBLE · post-proceso</text>
+<text x="1481.0" y="142.0" font-family="Helvetica" font-size="11.5" fill="#555" text-anchor="middle" font-style="italic">un modelo + el arnés oficial</text>
+<rect x="28.0" y="160.0" width="285.0" height="148.8" rx="8" fill="#f4f4f4" stroke="#7a7a7a" stroke-width="1.6" opacity="1.0"/>
+<text x="38.0" y="184.0" font-family="Helvetica" font-size="14" fill="#222" text-anchor="start" font-weight="bold">Vídeo de TV</text>
+<text x="38.0" y="204.7" font-family="Helvetica" font-size="12.5" fill="#222" text-anchor="start">Full HD 1920 × 1080, 25 fps (FOOTPASS</text>
+<text x="38.0" y="221.2" font-family="Helvetica" font-size="12.5" fill="#222" text-anchor="start">val / nuestros partidos).</text>
+<text x="38.0" y="237.7" font-family="Helvetica" font-size="12.5" fill="#222" text-anchor="start">T-DEED lo lee al vuelo (PyAV), lo</text>
+<text x="38.0" y="254.2" font-family="Helvetica" font-size="12.5" fill="#222" text-anchor="start">reescala a 796 × 448 y toma 1 de cada 2</text>
+<text x="38.0" y="270.7" font-family="Helvetica" font-size="12.5" fill="#222" text-anchor="start">fotogramas → 12,5 Hz.</text>
+<text x="38.0" y="287.2" font-family="Helvetica" font-size="12.5" fill="#222" text-anchor="start">Partido entero, sin recortes por</text>
+<text x="38.0" y="303.7" font-family="Helvetica" font-size="12.5" fill="#222" text-anchor="start">tracklet ni por jugador.</text>
+<line x1="170.5" y1="308.8" x2="170.5" y2="328.8" stroke="#444" stroke-width="2.0"/>
+<polygon points="170.5,328.8 165.6,319.8 175.4,319.8" fill="#444"/>
+<rect x="28.0" y="330.8" width="285.0" height="233.0" rx="8" fill="#f4f4f4" stroke="#7a7a7a" stroke-width="1.6" opacity="1.0"/>
+<text x="38.0" y="354.8" font-family="Helvetica" font-size="14" fill="#222" text-anchor="start" font-weight="bold">Posiciones de los 22</text>
+<text x="38.0" y="372.9" font-family="Helvetica" font-size="14" fill="#222" text-anchor="start" font-weight="bold">(FOOTPASS)</text>
+<rect x="257.0" y="335.8" width="50.0" height="17.0" rx="5" fill="#555" stroke="#555" stroke-width="1.6" opacity="1.0"/>
+<text x="282.0" y="348.1" font-family="Helvetica" font-size="10.5" fill="#fff" text-anchor="middle" font-weight="bold">TECHO</text>
+<text x="38.0" y="393.6" font-family="Helvetica" font-size="12.5" fill="#222" text-anchor="start">Por paso (12,5 Hz) y jugador: x, y</text>
+<text x="38.0" y="410.1" font-family="Helvetica" font-size="12.5" fill="#222" text-anchor="start">(campo 0-1), vx, vy, equipo, en plano,</text>
+<text x="38.0" y="426.6" font-family="Helvetica" font-size="12.5" fill="#222" text-anchor="start">centro y alto de la caja en la imagen,</text>
+<text x="38.0" y="443.1" font-family="Helvetica" font-size="12.5" fill="#222" text-anchor="start">rol táctico (1-13) y máscara de hueco.</text>
+<text x="38.0" y="459.6" font-family="Helvetica" font-size="12.5" fill="#222" text-anchor="start">Mismo h5 que usa PAVE; de los 22 solo</text>
+<text x="38.0" y="476.1" font-family="Helvetica" font-size="12.5" fill="#222" text-anchor="start">6-11 están en plano (media 7,9).</text>
+<text x="38.0" y="492.6" font-family="Helvetica" font-size="12.5" fill="#666" text-anchor="start" font-style="italic">Después: degradarlas como nuestro</text>
+<text x="38.0" y="509.1" font-family="Helvetica" font-size="12.5" fill="#666" text-anchor="start" font-style="italic">tracking (degradar.py) y sustituirlas</text>
+<text x="38.0" y="525.6" font-family="Helvetica" font-size="12.5" fill="#666" text-anchor="start" font-style="italic">por él (BoT-SORT + OSNet, PnLCalib). Sin</text>
+<text x="38.0" y="542.1" font-family="Helvetica" font-size="12.5" fill="#666" text-anchor="start" font-style="italic">balón en §7.41; nuestro YOLO (balon.py)</text>
+<text x="38.0" y="558.6" font-family="Helvetica" font-size="12.5" fill="#666" text-anchor="start" font-style="italic">puede entrar como token.</text>
+<rect x="359.0" y="160.0" width="372.0" height="167.0" rx="8" fill="#e4f3e8" stroke="#2e7d4f" stroke-width="1.6" opacity="1.0"/>
+<text x="369.0" y="184.0" font-family="Helvetica" font-size="14" fill="#12301d" text-anchor="start" font-weight="bold">Clip de 100 fotogramas a paso 2 (8</text>
+<text x="369.0" y="202.2" font-family="Helvetica" font-size="14" fill="#12301d" text-anchor="start" font-weight="bold">s) → RegNetY-800MF + GSF</text>
+<rect x="660.6" y="165.0" width="64.4" height="17.0" rx="5" fill="#2e7d4f" stroke="#2e7d4f" stroke-width="1.6" opacity="1.0"/>
+<text x="692.8" y="177.3" font-family="Helvetica" font-size="10.5" fill="#fff" text-anchor="middle" font-weight="bold">NUESTRO</text>
+<text x="369.0" y="222.9" font-family="Helvetica" font-size="12.5" fill="#12301d" text-anchor="start">100 × 796 × 448 RGB, ventanas deslizantes sobre todo</text>
+<text x="369.0" y="239.4" font-family="Helvetica" font-size="12.5" fill="#12301d" text-anchor="start">el partido (8 s de imagen completa; PAVE: 2 s de un</text>
+<text x="369.0" y="255.9" font-family="Helvetica" font-size="12.5" fill="#12301d" text-anchor="start">jugador recortado).</text>
+<text x="369.0" y="272.4" font-family="Helvetica" font-size="12.5" fill="#12301d" text-anchor="start">Red 2D por fotograma con módulos Gate-Shift-Fuse en la</text>
+<text x="369.0" y="288.9" font-family="Helvetica" font-size="12.5" fill="#12301d" text-anchor="start">mitad final (1/4 de los canales) para el contexto</text>
+<text x="369.0" y="305.4" font-family="Helvetica" font-size="12.5" fill="#12301d" text-anchor="start">corto; pooling global → un token por fotograma, d =</text>
+<text x="369.0" y="321.9" font-family="Helvetica" font-size="12.5" fill="#12301d" text-anchor="start">768.</text>
+<line x1="545.0" y1="327.0" x2="545.0" y2="347.0" stroke="#444" stroke-width="2.0"/>
+<polygon points="545.0,347.0 540.0,338.0 550.0,338.0" fill="#444"/>
+<text x="555.0" y="342.0" font-family="Helvetica" font-size="10.5" fill="#555" text-anchor="start" font-style="italic">(100, 768)</text>
+<rect x="359.0" y="349.0" width="372.0" height="183.5" rx="8" fill="#e4f3e8" stroke="#2e7d4f" stroke-width="1.6" opacity="1.0"/>
+<text x="369.0" y="373.0" font-family="Helvetica" font-size="14" fill="#12301d" text-anchor="start" font-weight="bold">Codificador-decodificador temporal</text>
+<text x="369.0" y="391.2" font-family="Helvetica" font-size="14" fill="#12301d" text-anchor="start" font-weight="bold">SGP</text>
+<rect x="660.6" y="354.0" width="64.4" height="17.0" rx="5" fill="#2e7d4f" stroke="#2e7d4f" stroke-width="1.6" opacity="1.0"/>
+<text x="692.8" y="366.3" font-family="Helvetica" font-size="10.5" fill="#fff" text-anchor="middle" font-weight="bold">NUESTRO</text>
+<text x="369.0" y="411.9" font-family="Helvetica" font-size="12.5" fill="#12301d" text-anchor="start">Posición temporal aprendida. Encoder: B = 2 bloques</text>
+<text x="369.0" y="428.4" font-family="Helvetica" font-size="12.5" fill="#12301d" text-anchor="start">SGP (ks = 9, r = 4) + max-pool k = 2 (100 → 50 → 25);</text>
+<text x="369.0" y="444.9" font-family="Helvetica" font-size="12.5" fill="#12301d" text-anchor="start">SGP en el cuello.</text>
+<text x="369.0" y="461.4" font-family="Helvetica" font-size="12.5" fill="#12301d" text-anchor="start">Decoder: 2 bloques SGP-Mixer que suben ×2 e integran</text>
+<text x="369.0" y="477.9" font-family="Helvetica" font-size="12.5" fill="#12301d" text-anchor="start">los skips → vuelve a 100 tokens (precisión de</text>
+<text x="369.0" y="494.4" font-family="Helvetica" font-size="12.5" fill="#12301d" text-anchor="start">fotograma).</text>
+<text x="369.0" y="510.9" font-family="Helvetica" font-size="12.5" fill="#666" text-anchor="start" font-style="italic">Convoluciones que separan tokens vecinos, sin el rank-</text>
+<text x="369.0" y="527.4" font-family="Helvetica" font-size="12.5" fill="#666" text-anchor="start" font-style="italic">loss del transformer.</text>
+<line x1="545.0" y1="532.4" x2="545.0" y2="552.4" stroke="#444" stroke-width="2.0"/>
+<polygon points="545.0,552.4 540.0,543.4 550.0,543.4" fill="#444"/>
+<text x="555.0" y="547.4" font-family="Helvetica" font-size="10.5" fill="#555" text-anchor="start" font-style="italic">(100, 768)</text>
+<rect x="359.0" y="554.4" width="372.0" height="99.2" rx="8" fill="#e4f3e8" stroke="#2e7d4f" stroke-width="1.6" opacity="1.0"/>
+<text x="369.0" y="578.4" font-family="Helvetica" font-size="14" fill="#12301d" text-anchor="start" font-weight="bold">Cabezas</text>
+<rect x="660.6" y="559.4" width="64.4" height="17.0" rx="5" fill="#2e7d4f" stroke="#2e7d4f" stroke-width="1.6" opacity="1.0"/>
+<text x="692.8" y="571.7" font-family="Helvetica" font-size="10.5" fill="#fff" text-anchor="middle" font-weight="bold">NUESTRO</text>
+<text x="369.0" y="599.1" font-family="Helvetica" font-size="12.5" fill="#12301d" text-anchor="start" font-weight="bold">BAS: 12 acciones + fondo = 13 (softmax), afinada.</text>
+<text x="369.0" y="615.6" font-family="Helvetica" font-size="12.5" fill="#12301d" text-anchor="start" font-weight="bold">SoccerNet-v2: 17 + fondo = 18, congelada (challenge2).</text>
+<text x="369.0" y="632.1" font-family="Helvetica" font-size="12.5" fill="#12301d" text-anchor="start" font-weight="bold">Desplazamiento: 1 valor por fotograma (radio 4, MSE)</text>
+<text x="369.0" y="648.6" font-family="Helvetica" font-size="12.5" fill="#12301d" text-anchor="start" font-weight="bold">que corrige el instante.</text>
+<line x1="545.0" y1="653.7" x2="545.0" y2="673.7" stroke="#444" stroke-width="2.0"/>
+<polygon points="545.0,673.7 540.0,664.7 550.0,664.7" fill="#444"/>
+<text x="555.0" y="668.7" font-family="Helvetica" font-size="10.5" fill="#555" text-anchor="start" font-style="italic">(100, 13) + (100, 18) + (100, 1)</text>
+<rect x="359.0" y="675.7" width="372.0" height="123.4" rx="8" fill="#e4f3e8" stroke="#2e7d4f" stroke-width="1.6" opacity="1.0"/>
+<text x="369.0" y="698.7" font-family="Helvetica" font-size="13" fill="#12301d" text-anchor="start" font-weight="bold">Receta de SNB_tv3</text>
+<rect x="660.6" y="680.7" width="64.4" height="17.0" rx="5" fill="#2e7d4f" stroke="#2e7d4f" stroke-width="1.6" opacity="1.0"/>
+<text x="692.8" y="693.0" font-family="Helvetica" font-size="10.5" fill="#fff" text-anchor="middle" font-weight="bold">AFINADO</text>
+<text x="369.0" y="717.7" font-family="Helvetica" font-size="11.5" fill="#12301d" text-anchor="start">• Parte de SoccerNetBall_challenge2 (T-DEED del reto</text>
+<text x="369.0" y="732.9" font-family="Helvetica" font-size="11.5" fill="#12301d" text-anchor="start">  2024); clips al vuelo FOOTPASS 0,5 · SN-BAS 0,33 ·</text>
+<text x="369.0" y="748.1" font-family="Helvetica" font-size="11.5" fill="#12301d" text-anchor="start">  SoccerTrack 0,17, p(evento) 0,6.</text>
+<text x="369.0" y="763.3" font-family="Helvetica" font-size="11.5" fill="#12301d" text-anchor="start">• 4000 clips × 2 épocas, batch 4, lr 1e-4, 2 GPU (DDP);</text>
+<text x="369.0" y="778.4" font-family="Helvetica" font-size="11.5" fill="#12301d" text-anchor="start">  pérdida de conjunto en la cabeza BAS, MSE del</text>
+<text x="369.0" y="793.6" font-family="Helvetica" font-size="11.5" fill="#12301d" text-anchor="start">  desplazamiento, mixup.</text>
+<line x1="545.0" y1="799.1" x2="545.0" y2="819.1" stroke="#444" stroke-width="2.0"/>
+<polygon points="545.0,819.1 540.0,810.1 550.0,810.1" fill="#444"/>
+<rect x="359.0" y="821.1" width="372.0" height="99.2" rx="8" fill="#fdf6d6" stroke="#b8960c" stroke-width="1.6" opacity="1.0"/>
+<text x="369.0" y="845.1" font-family="Helvetica" font-size="14" fill="#3a3000" text-anchor="start" font-weight="bold">Salida: caché &lt;vídeo&gt;.tdeed.SNB_tv3.npz</text>
+<text x="369.0" y="865.8" font-family="Helvetica" font-size="12.5" fill="#3a3000" text-anchor="start">31 curvas de probabilidad por paso (13 BAS + 18 SN-v2)</text>
+<text x="369.0" y="882.3" font-family="Helvetica" font-size="12.5" fill="#3a3000" text-anchor="start">a 12,5 Hz, partido entero. Congelado para la etapa 2.</text>
+<text x="369.0" y="898.8" font-family="Helvetica" font-size="12.5" fill="#666" text-anchor="start" font-style="italic">Solo (oficial, FOOTPASS val): 54,7 · sin «quién»: una</text>
+<text x="369.0" y="915.3" font-family="Helvetica" font-size="12.5" fill="#666" text-anchor="start" font-style="italic">curva global, no 9 logits por jugador.</text>
+<rect x="777.0" y="160.0" width="478.0" height="99.2" rx="8" fill="#e4f3e8" stroke="#2e7d4f" stroke-width="1.6" opacity="1.0"/>
+<text x="787.0" y="184.0" font-family="Helvetica" font-size="14" fill="#12301d" text-anchor="start" font-weight="bold">Entrada por paso (ventana W = 384 pasos = 30,7 s)</text>
+<rect x="1184.6" y="165.0" width="64.4" height="17.0" rx="5" fill="#2e7d4f" stroke="#2e7d4f" stroke-width="1.6" opacity="1.0"/>
+<text x="1216.8" y="177.3" font-family="Helvetica" font-size="10.5" fill="#fff" text-anchor="middle" font-weight="bold">NUESTRO</text>
+<text x="787.0" y="204.7" font-family="Helvetica" font-size="12.5" fill="#12301d" text-anchor="start">Rama de posiciones: jug (W, 22, 9) + rol (W, 22) + máscara (W, 22).</text>
+<text x="787.0" y="221.2" font-family="Helvetica" font-size="12.5" fill="#12301d" text-anchor="start">Rama del spotter: spot (W, 31) = las curvas de SNB_tv3.</text>
+<text x="787.0" y="237.7" font-family="Helvetica" font-size="12.5" fill="#666" text-anchor="start" font-style="italic">El balón (cx, cy, conf) puede entrar como token 23 con rol 14</text>
+<text x="787.0" y="254.2" font-family="Helvetica" font-size="12.5" fill="#666" text-anchor="start" font-style="italic">(opcional).</text>
+<line x1="1016.0" y1="259.2" x2="1016.0" y2="279.2" stroke="#444" stroke-width="2.0"/>
+<polygon points="1016.0,279.2 1011.0,270.2 1021.0,270.2" fill="#444"/>
+<rect x="777.0" y="281.2" width="478.0" height="183.5" rx="8" fill="#e4f3e8" stroke="#2e7d4f" stroke-width="1.6" opacity="1.0"/>
+<text x="787.0" y="305.2" font-family="Helvetica" font-size="14" fill="#12301d" text-anchor="start" font-weight="bold">Rama de posiciones: atención entre los 22 + token</text>
+<text x="787.0" y="323.4" font-family="Helvetica" font-size="14" fill="#12301d" text-anchor="start" font-weight="bold">«campo»</text>
+<rect x="1184.6" y="286.2" width="64.4" height="17.0" rx="5" fill="#2e7d4f" stroke="#2e7d4f" stroke-width="1.6" opacity="1.0"/>
+<text x="1216.8" y="298.6" font-family="Helvetica" font-size="10.5" fill="#fff" text-anchor="middle" font-weight="bold">NUESTRO</text>
+<text x="787.0" y="344.1" font-family="Helvetica" font-size="12.5" fill="#12301d" text-anchor="start">Normalización (x, y → [−1, 1]; vx, vy ÷ σ medida; caja a cero si no</text>
+<text x="787.0" y="360.6" font-family="Helvetica" font-size="12.5" fill="#12301d" text-anchor="start">está en plano) ⊕ embedding de rol (15 × 16) → lineal → d_p = 64. Token</text>
+<text x="787.0" y="377.1" font-family="Helvetica" font-size="12.5" fill="#12301d" text-anchor="start">«campo» aprendido siempre presente; huecos vacíos enmascarados.</text>
+<text x="787.0" y="393.6" font-family="Helvetica" font-size="12.5" fill="#12301d" text-anchor="start" font-weight="bold">Transformer encoder: 2 capas, d_p = 64, 4 cabezas, FFN 128, pre-norm,</text>
+<text x="787.0" y="410.1" font-family="Helvetica" font-size="12.5" fill="#12301d" text-anchor="start" font-weight="bold">sobre los 23 tokens de cada paso.</text>
+<text x="787.0" y="426.6" font-family="Helvetica" font-size="12.5" fill="#12301d" text-anchor="start">concat(token campo, media de los jugadores) = 128 → lineal → d = 192.</text>
+<text x="787.0" y="443.1" font-family="Helvetica" font-size="12.5" fill="#666" text-anchor="start" font-style="italic">Como el Stage 1 de PAVE, con 22 jugadores + campo en vez de 26 huecos</text>
+<text x="787.0" y="459.6" font-family="Helvetica" font-size="12.5" fill="#666" text-anchor="start" font-style="italic">de rol y sin etapa temporal por jugador.</text>
+<line x1="1016.0" y1="464.7" x2="1016.0" y2="484.7" stroke="#444" stroke-width="2.0"/>
+<polygon points="1016.0,484.7 1011.0,475.7 1021.0,475.7" fill="#444"/>
+<text x="1026.0" y="479.7" font-family="Helvetica" font-size="10.5" fill="#555" text-anchor="start" font-style="italic">(W, 192)</text>
+<rect x="777.0" y="486.7" width="478.0" height="82.8" rx="8" fill="#e4f3e8" stroke="#2e7d4f" stroke-width="1.6" opacity="1.0"/>
+<text x="787.0" y="510.7" font-family="Helvetica" font-size="14" fill="#12301d" text-anchor="start" font-weight="bold">Rama del spotter</text>
+<rect x="1184.6" y="491.7" width="64.4" height="17.0" rx="5" fill="#2e7d4f" stroke="#2e7d4f" stroke-width="1.6" opacity="1.0"/>
+<text x="1216.8" y="504.0" font-family="Helvetica" font-size="10.5" fill="#fff" text-anchor="middle" font-weight="bold">NUESTRO</text>
+<text x="787.0" y="531.4" font-family="Helvetica" font-size="12.5" fill="#12301d" text-anchor="start">[p, log(p + 1e-3)] de las 31 curvas = 62 → lineal → d = 192.</text>
+<text x="787.0" y="547.9" font-family="Helvetica" font-size="12.5" fill="#666" text-anchor="start" font-style="italic">Hace de «logits TAAD»: una sola curva por clase para todo el</text>
+<text x="787.0" y="564.4" font-family="Helvetica" font-size="12.5" fill="#666" text-anchor="start" font-style="italic">fotograma.</text>
+<line x1="1016.0" y1="569.5" x2="1016.0" y2="589.5" stroke="#444" stroke-width="2.0"/>
+<polygon points="1016.0,589.5 1011.0,580.5 1021.0,580.5" fill="#444"/>
+<text x="1026.0" y="584.5" font-family="Helvetica" font-size="10.5" fill="#555" text-anchor="start" font-style="italic">(W, 192)</text>
+<rect x="777.0" y="591.5" width="478.0" height="165.2" rx="8" fill="#e4f3e8" stroke="#2e7d4f" stroke-width="1.6" opacity="1.0"/>
+<text x="787.0" y="615.5" font-family="Helvetica" font-size="14" fill="#12301d" text-anchor="start" font-weight="bold">Fusión y transformer temporal</text>
+<rect x="1184.6" y="596.5" width="64.4" height="17.0" rx="5" fill="#2e7d4f" stroke="#2e7d4f" stroke-width="1.6" opacity="1.0"/>
+<text x="1216.8" y="608.8" font-family="Helvetica" font-size="10.5" fill="#fff" text-anchor="middle" font-weight="bold">NUESTRO</text>
+<text x="787.0" y="636.2" font-family="Helvetica" font-size="12.5" fill="#12301d" text-anchor="start">Suma de las dos ramas → LayerNorm → + posición temporal aprendida (384</text>
+<text x="787.0" y="652.7" font-family="Helvetica" font-size="12.5" fill="#12301d" text-anchor="start">× 192).</text>
+<text x="787.0" y="669.2" font-family="Helvetica" font-size="12.5" fill="#12301d" text-anchor="start" font-weight="bold">Transformer encoder temporal: 4 capas, d = 192, 8 cabezas, FFN 768,</text>
+<text x="787.0" y="685.7" font-family="Helvetica" font-size="12.5" fill="#12301d" text-anchor="start" font-weight="bold">pre-norm, dropout 0,1.</text>
+<text x="787.0" y="702.2" font-family="Helvetica" font-size="12.5" fill="#12301d" text-anchor="start">Cabeza: LN → Dropout → lineal → 9 logits (fondo + 8 clases de PCBAS)</text>
+<text x="787.0" y="718.7" font-family="Helvetica" font-size="12.5" fill="#12301d" text-anchor="start">por paso → softmax.</text>
+<text x="787.0" y="735.2" font-family="Helvetica" font-size="12.5" fill="#12301d" text-anchor="start">2,6 M de parámetros. Sin decodificador autorregresivo ni salida de</text>
+<text x="787.0" y="751.7" font-family="Helvetica" font-size="12.5" fill="#12301d" text-anchor="start">rol, equipo o dorsal.</text>
+<line x1="1016.0" y1="756.7" x2="1016.0" y2="776.7" stroke="#444" stroke-width="2.0"/>
+<polygon points="1016.0,776.7 1011.0,767.7 1021.0,767.7" fill="#444"/>
+<text x="1026.0" y="771.7" font-family="Helvetica" font-size="10.5" fill="#555" text-anchor="start" font-style="italic">(W, 9)</text>
+<rect x="777.0" y="778.7" width="478.0" height="123.4" rx="8" fill="#e4f3e8" stroke="#2e7d4f" stroke-width="1.6" opacity="1.0"/>
+<text x="787.0" y="801.7" font-family="Helvetica" font-size="13" fill="#12301d" text-anchor="start" font-weight="bold">Entrenamiento (entrenar.py)</text>
+<rect x="1184.6" y="783.7" width="64.4" height="17.0" rx="5" fill="#2e7d4f" stroke="#2e7d4f" stroke-width="1.6" opacity="1.0"/>
+<text x="1216.8" y="796.0" font-family="Helvetica" font-size="10.5" fill="#fff" text-anchor="middle" font-weight="bold">NUESTRO</text>
+<text x="787.0" y="820.8" font-family="Helvetica" font-size="11.5" fill="#12301d" text-anchor="start">• 42 partidos de train; 6 de reserva fijos (game_10, 21, 23, 32, 38, 45)</text>
+<text x="787.0" y="836.0" font-family="Helvetica" font-size="11.5" fill="#12301d" text-anchor="start">  para parar y elegir época; val solo se mide (PAVE elige en val).</text>
+<text x="787.0" y="851.1" font-family="Helvetica" font-size="11.5" fill="#12301d" text-anchor="start">• Etiqueta densa ±2 pasos; entropía cruzada sin pesos; AdamW 3e-4, 1 época</text>
+<text x="787.0" y="866.3" font-family="Helvetica" font-size="11.5" fill="#12301d" text-anchor="start">  de calentamiento + coseno; espejo izquierda-derecha.</text>
+<text x="787.0" y="881.5" font-family="Helvetica" font-size="11.5" fill="#12301d" text-anchor="start">• Batch 32 ventanas, 30 épocas, paciencia 8; ~1 min por época en una 5060 Ti</text>
+<text x="787.0" y="896.7" font-family="Helvetica" font-size="11.5" fill="#12301d" text-anchor="start">  (25-45 min por carrera).</text>
+<rect x="1301.0" y="160.0" width="360.0" height="115.8" rx="8" fill="#f6f6f6" stroke="#b5b5b5" stroke-width="1.6" opacity="1.0"/>
+<text x="1311.0" y="184.0" font-family="Helvetica" font-size="14" fill="#8a8a8a" text-anchor="start" font-weight="bold">4 DST + Weighted Event Fusion</text>
+<rect x="1583.4" y="165.0" width="71.6" height="17.0" rx="5" fill="#9a9a9a" stroke="#9a9a9a" stroke-width="1.6" opacity="1.0"/>
+<text x="1619.2" y="177.3" font-family="Helvetica" font-size="10.5" fill="#fff" text-anchor="middle" font-weight="bold">NO USADO</text>
+<text x="1311.0" y="204.7" font-family="Helvetica" font-size="12.5" fill="#8a8a8a" text-anchor="start">Ensemble de variantes, filtro de acuerdo min_models</text>
+<text x="1311.0" y="221.2" font-family="Helvetica" font-size="12.5" fill="#8a8a8a" text-anchor="start">= 2 y excepción de la entrada.</text>
+<text x="1311.0" y="237.7" font-family="Helvetica" font-size="12.5" fill="#666" text-anchor="start" font-style="italic">§7.33: trasladado a nuestros spotters no sale del</text>
+<text x="1311.0" y="254.2" font-family="Helvetica" font-size="12.5" fill="#666" text-anchor="start" font-style="italic">ruido en TV (86,9 frente a 86,3) y el umbral por</text>
+<text x="1311.0" y="270.7" font-family="Helvetica" font-size="12.5" fill="#666" text-anchor="start" font-style="italic">clase tampoco (82,1 frente a 82,3). Un solo modelo.</text>
+<line x1="1481.0" y1="275.8" x2="1481.0" y2="295.8" stroke="#444" stroke-width="2.0"/>
+<polygon points="1481.0,295.8 1476.0,286.8 1486.0,286.8" fill="#444"/>
+<rect x="1301.0" y="297.8" width="360.0" height="115.8" rx="8" fill="#e4f3e8" stroke="#2e7d4f" stroke-width="1.6" opacity="1.0"/>
+<text x="1311.0" y="321.8" font-family="Helvetica" font-size="14" fill="#12301d" text-anchor="start" font-weight="bold">Inferencia por ventanas</text>
+<rect x="1590.6" y="302.8" width="64.4" height="17.0" rx="5" fill="#2e7d4f" stroke="#2e7d4f" stroke-width="1.6" opacity="1.0"/>
+<text x="1622.8" y="315.1" font-family="Helvetica" font-size="10.5" fill="#fff" text-anchor="middle" font-weight="bold">NUESTRO</text>
+<text x="1311.0" y="342.4" font-family="Helvetica" font-size="12.5" fill="#12301d" text-anchor="start">Ventanas de 384 pasos con solape de W/2; media de</text>
+<text x="1311.0" y="358.9" font-family="Helvetica" font-size="12.5" fill="#12301d" text-anchor="start">los logits en el solape → softmax → (T, 9).</text>
+<text x="1311.0" y="375.4" font-family="Helvetica" font-size="12.5" fill="#12301d" text-anchor="start">Se exporta en el formato de T-DEED:</text>
+<text x="1311.0" y="391.9" font-family="Helvetica" font-size="12.5" fill="#12301d" text-anchor="start">&lt;vídeo&gt;.tdeed.EJ_&lt;nombre&gt;.npz (13 clases BAS, stride</text>
+<text x="1311.0" y="408.4" font-family="Helvetica" font-size="12.5" fill="#12301d" text-anchor="start">2, fps).</text>
+<line x1="1481.0" y1="413.5" x2="1481.0" y2="433.5" stroke="#444" stroke-width="2.0"/>
+<polygon points="1481.0,433.5 1476.0,424.5 1486.0,424.5" fill="#444"/>
+<text x="1491.0" y="428.5" font-family="Helvetica" font-size="10.5" fill="#555" text-anchor="start" font-style="italic">caché EJ_ambas</text>
+<rect x="1301.0" y="435.5" width="360.0" height="167.0" rx="8" fill="#e4f3e8" stroke="#2e7d4f" stroke-width="1.6" opacity="1.0"/>
+<text x="1311.0" y="459.5" font-family="Helvetica" font-size="14" fill="#12301d" text-anchor="start" font-weight="bold">Arnés oficial (el mismo que mide a</text>
+<text x="1311.0" y="477.7" font-family="Helvetica" font-size="14" fill="#12301d" text-anchor="start" font-weight="bold">SNB_tv3)</text>
+<rect x="1590.6" y="440.5" width="64.4" height="17.0" rx="5" fill="#2e7d4f" stroke="#2e7d4f" stroke-width="1.6" opacity="1.0"/>
+<text x="1622.8" y="452.8" font-family="Helvetica" font-size="10.5" fill="#fff" text-anchor="middle" font-weight="bold">NUESTRO</text>
+<text x="1311.0" y="498.4" font-family="Helvetica" font-size="12.5" fill="#12301d" text-anchor="start">eval_bas.py --dataset pcbas --merge-high-pass: pase</text>
+<text x="1311.0" y="514.9" font-family="Helvetica" font-size="12.5" fill="#12301d" text-anchor="start">+ pase alto en una clase, máximos locales por clase</text>
+<text x="1311.0" y="531.4" font-family="Helvetica" font-size="12.5" fill="#12301d" text-anchor="start">(NMS ±6 pasos), umbral 0,15.</text>
+<text x="1311.0" y="547.9" font-family="Helvetica" font-size="12.5" fill="#12301d" text-anchor="start">oficial.py: Macro-F1@0,15 de PCBAS, ±12 fotogramas,</text>
+<text x="1311.0" y="564.4" font-family="Helvetica" font-size="12.5" fill="#12301d" text-anchor="start">solo clase; compara con SNB_tv3, SNB_tv3L y PAVE.</text>
+<text x="1311.0" y="580.9" font-family="Helvetica" font-size="12.5" fill="#666" text-anchor="start" font-style="italic">Diferencia con PAVE: no se exige equipo ni dorsal</text>
+<text x="1311.0" y="597.4" font-family="Helvetica" font-size="12.5" fill="#666" text-anchor="start" font-style="italic">(nuestra salida no los tiene).</text>
+<line x1="1481.0" y1="602.5" x2="1481.0" y2="622.5" stroke="#444" stroke-width="2.0"/>
+<polygon points="1481.0,622.5 1476.0,613.5 1486.0,613.5" fill="#444"/>
+<text x="1491.0" y="617.5" font-family="Helvetica" font-size="10.5" fill="#555" text-anchor="start" font-style="italic">Macro-F1 oficial</text>
+<rect x="1301.0" y="624.5" width="360.0" height="82.8" rx="8" fill="#fdf6d6" stroke="#b8960c" stroke-width="1.6" opacity="1.0"/>
+<text x="1311.0" y="648.5" font-family="Helvetica" font-size="14" fill="#3a3000" text-anchor="start" font-weight="bold">Salida</text>
+<text x="1311.0" y="669.2" font-family="Helvetica" font-size="12.5" fill="#3a3000" text-anchor="start">Lista de (paso, clase, puntuación) por partido.</text>
+<text x="1311.0" y="685.7" font-family="Helvetica" font-size="12.5" fill="#3a3000" text-anchor="start" font-weight="bold">66,7 Macro-F1@0,15 en FOOTPASS val (67,2 / 66,2 por</text>
+<text x="1311.0" y="702.2" font-family="Helvetica" font-size="12.5" fill="#3a3000" text-anchor="start" font-weight="bold">semilla).</text>
+<line x1="313.0" y1="234.4" x2="355.0" y2="234.4" stroke="#444" stroke-width="2.0"/>
+<polygon points="355.0,234.4 346.0,239.3 346.0,229.4" fill="#444"/>
+<text x="336.0" y="227.4" font-family="Helvetica" font-size="10.5" fill="#555" text-anchor="middle" font-style="italic">vídeo</text>
+<line x1="313.0" y1="447.2" x2="333.0" y2="447.2" stroke="#7a7a7a" stroke-width="2.0"/>
+<line x1="333.0" y1="447.2" x2="333.0" y2="946.3" stroke="#7a7a7a" stroke-width="2.0"/>
+<line x1="333.0" y1="946.3" x2="762.0" y2="946.3" stroke="#7a7a7a" stroke-width="2.0"/>
+<line x1="762.0" y1="946.3" x2="762.0" y2="184.0" stroke="#7a7a7a" stroke-width="2.0"/>
+<line x1="762.0" y1="184.0" x2="773.0" y2="184.0" stroke="#7a7a7a" stroke-width="2.0"/>
+<polygon points="773.0,184.0 764.0,188.9 764.0,179.1" fill="#7a7a7a"/>
+<text x="543.5" y="939.3" font-family="Helvetica" font-size="10.5" fill="#555" text-anchor="middle" font-style="italic">posiciones (22 × 9) + rol + máscara</text>
+<line x1="731.0" y1="870.7" x2="746.0" y2="870.7" stroke="#b8960c" stroke-width="2.0"/>
+<line x1="746.0" y1="870.7" x2="746.0" y2="206.0" stroke="#b8960c" stroke-width="2.0"/>
+<line x1="746.0" y1="206.0" x2="773.0" y2="206.0" stroke="#b8960c" stroke-width="2.0"/>
+<polygon points="773.0,206.0 764.0,210.9 764.0,201.1" fill="#b8960c"/>
+<line x1="1255.0" y1="840.4" x2="1278.0" y2="840.4" stroke="#2e7d4f" stroke-width="2.0"/>
+<line x1="1278.0" y1="840.4" x2="1278.0" y2="327.8" stroke="#2e7d4f" stroke-width="2.0"/>
+<line x1="1278.0" y1="327.8" x2="1297.0" y2="327.8" stroke="#2e7d4f" stroke-width="2.0"/>
+<polygon points="1297.0,327.8 1288.0,332.7 1288.0,322.8" fill="#2e7d4f"/>
+<text x="1278.0" y="833.4" font-family="Helvetica" font-size="10.5" fill="#555" text-anchor="middle" font-style="italic">1 modelo</text>
+<line x1="1309.0" y1="168.0" x2="1653.0" y2="267.8" stroke="#c0392b" stroke-width="2.2"/>
+<line x1="1653.0" y1="168.0" x2="1309.0" y2="267.8" stroke="#c0392b" stroke-width="2.2"/>
+<line x1="28.0" y1="960.3" x2="1652.0" y2="960.3" stroke="#ccc" stroke-width="1"/>
+<rect x="28.0" y="968.3" width="560.0" height="133.5" rx="8" fill="#ffffff" stroke="#cfcfcf" stroke-width="1.6" opacity="1.0"/>
+<text x="38.0" y="990.8" font-family="Helvetica" font-size="12.5" fill="#444" text-anchor="start" font-weight="bold">Correspondencia pieza a pieza (PAVE → nosotros)</text>
+<text x="38.0" y="1009.1" font-family="Helvetica" font-size="11" fill="#444" text-anchor="start">TAAD: X3D-L + RoI-Align + transformer por tracklet, 9 logits por jugador  →  T-DEED SNB_tv3:</text>
+<text x="38.0" y="1023.6" font-family="Helvetica" font-size="11" fill="#444" text-anchor="start">imagen completa, 31 curvas globales.</text>
+<text x="38.0" y="1038.1" font-family="Helvetica" font-size="11" fill="#444" text-anchor="start">DST: 26 huecos de rol, atención espacial → temporal por jugador, enc-dec 6 + 6 capas d = 512</text>
+<text x="38.0" y="1052.7" font-family="Helvetica" font-size="11" fill="#444" text-anchor="start">autorregresivo  →  atención entre 22 + campo (2 capas, d = 64) + transformer temporal (4</text>
+<text x="38.0" y="1067.2" font-family="Helvetica" font-size="11" fill="#444" text-anchor="start">capas, d = 192), clasificación densa por paso.</text>
+<text x="38.0" y="1081.7" font-family="Helvetica" font-size="11" fill="#444" text-anchor="start">Ensemble de 4 DST + filtro de acuerdo  →  nada: un modelo, NMS y umbral del arnés.</text>
+<text x="38.0" y="1096.2" font-family="Helvetica" font-size="11" fill="#444" text-anchor="start">Salida (fotograma, clase, equipo, dorsal)  →  (paso, clase): falta el «quién» que exige PCBAS.</text>
+<rect x="610.0" y="968.3" width="560.0" height="148.1" rx="8" fill="#ffffff" stroke="#cfcfcf" stroke-width="1.6" opacity="1.0"/>
+<text x="620.0" y="990.8" font-family="Helvetica" font-size="12.5" fill="#444" text-anchor="start" font-weight="bold">Resultados §7.41 (FOOTPASS val, Macro-F1@0,15, ±12 fotogramas, solo clase)</text>
+<text x="620.0" y="1009.1" font-family="Helvetica" font-size="11" fill="#444" text-anchor="start">PAVE (ensemble, exige equipo y dorsal)  ···························  60,9</text>
+<text x="620.0" y="1023.6" font-family="Helvetica" font-size="11" fill="#444" text-anchor="start">SNB_tv3 solo (producción) · SNB_tv3L solo  ···················  54,7 · 57,5</text>
+<text x="620.0" y="1038.1" font-family="Helvetica" font-size="11" fill="#444" text-anchor="start">(ii) solo posiciones, sin imagen  ·······························  54,7</text>
+<text x="620.0" y="1052.7" font-family="Helvetica" font-size="11" fill="#444" text-anchor="start">(i) solo curvas de SNB_tv3 (control, mismo modelo)  ·······  61,9 / 60,6</text>
+<text x="620.0" y="1067.2" font-family="Helvetica" font-size="11" fill="#444" text-anchor="start" font-weight="bold">(iii) curvas + posiciones (2 semillas)  ···························  67,2 / 66,2</text>
+<text x="620.0" y="1081.7" font-family="Helvetica" font-size="11" fill="#444" text-anchor="start">Las posiciones valen (iii) − (i) = +5,4; el control gana +6,6 a producción por calibrar las</text>
+<text x="620.0" y="1096.2" font-family="Helvetica" font-size="11" fill="#444" text-anchor="start">curvas y mirar 30 s. Por clase (producción → iii): banda 57 → 90, pase 74 → 88, conducción 64</text>
+<text x="620.0" y="1110.7" font-family="Helvetica" font-size="11" fill="#444" text-anchor="start">→ 84, centro 69 → 74, cabezazo 67 → 72; tiro 64-68 sin cambio; entrada ruido (26 casos).</text>
+<rect x="1192.0" y="968.3" width="460.0" height="119.0" rx="8" fill="#ffffff" stroke="#cfcfcf" stroke-width="1.6" opacity="1.0"/>
+<text x="1202.0" y="990.8" font-family="Helvetica" font-size="12.5" fill="#444" text-anchor="start" font-weight="bold">Salvedades y siguientes pasos</text>
+<text x="1202.0" y="1009.1" font-family="Helvetica" font-size="11" fill="#444" text-anchor="start">Techo, no producto: posiciones certificadas (22 de 22, equipo y rol</text>
+<text x="1202.0" y="1023.6" font-family="Helvetica" font-size="11" fill="#444" text-anchor="start">correctos). Nuestro tracking ve 6-11 jugadores, acierta el equipo un 62-68 %</text>
+<text x="1202.0" y="1038.1" font-family="Helvetica" font-size="11" fill="#444" text-anchor="start">en juveniles y calibra el 34-71 % de los fotogramas en TV. Sin balón; 2</text>
+<text x="1202.0" y="1052.7" font-family="Helvetica" font-size="11" fill="#444" text-anchor="start">semillas; una receta; en dominio.</text>
+<text x="1202.0" y="1067.2" font-family="Helvetica" font-size="11" fill="#444" text-anchor="start" font-weight="bold">Paso 2: degradar las posiciones como nuestro tracking. Paso 3: nuestro</text>
+<text x="1202.0" y="1081.7" font-family="Helvetica" font-size="11" fill="#444" text-anchor="start" font-weight="bold">tracking real. Paso 4: mejorar el tracking donde la etapa 2 lo pida.</text>
+<text x="28.0" y="1174.0" font-family="Helvetica" font-size="12" fill="#333" text-anchor="start" font-weight="bold">Leyenda</text>
+<rect x="98.0" y="1163.0" width="22.0" height="13.0" rx="3" fill="#f4f4f4" stroke="#7a7a7a" stroke-width="1.6" opacity="1.0"/>
+<text x="126.0" y="1174.0" font-family="Helvetica" font-size="11" fill="#333" text-anchor="start">entrada</text>
+<rect x="195.4" y="1163.0" width="22.0" height="13.0" rx="3" fill="#e4f3e8" stroke="#2e7d4f" stroke-width="1.6" opacity="1.0"/>
+<text x="223.4" y="1174.0" font-family="Helvetica" font-size="11" fill="#333" text-anchor="start">sustituido por nosotros</text>
+<rect x="392.0" y="1163.0" width="22.0" height="13.0" rx="3" fill="#f6f6f6" stroke="#b5b5b5" stroke-width="1.6" opacity="1.0"/>
+<text x="420.0" y="1174.0" font-family="Helvetica" font-size="11" fill="#333" text-anchor="start">pieza de PAVE no usada</text>
+<rect x="582.4" y="1163.0" width="22.0" height="13.0" rx="3" fill="#fdf6d6" stroke="#b8960c" stroke-width="1.6" opacity="1.0"/>
+<text x="610.4" y="1174.0" font-family="Helvetica" font-size="11" fill="#333" text-anchor="start">salida de una etapa</text>
+</svg>

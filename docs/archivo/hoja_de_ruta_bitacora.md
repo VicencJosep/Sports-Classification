@@ -565,3 +565,278 @@
   Ninguno cumple el criterio: La Roca máx. 48 (con AdaBN) frente a 44 de `SNB_tv3`, Vandalia 53 frente a 56, TV a 5-14 puntos;
   `--radi 2` +1 F1 en TV, SN-v2 nada. Vía cerrada. Trampa de la primera versión de la cola: redirigir desde el host a
   `output/spotter_tv/` (de root) impide lanzar el comando; corregido escribiendo el registro dentro del contenedor.
+- **2026-12-14** (rama `exp/audio-eventos`): el audio frente a los eventos de las 4 verdades amateur (§7.36). Rasgos nuevos en `scripts/audio_eventos/features.py` (RMS a 0,25 s, bandas, silbato propio por racha tonal en 2-4,5 kHz, AST 527 clases + embedding cada 1 s; 5 min de GPU por partido); correlación, fusión, audio aprendido y silbato en el mismo paquete. Medido: 9/9 goles en los 20 picos/h, tiros 11/32; en los picos `SNB_tv3` pone SHOT ≥ 0,10 en 7/9 goles y 5/7 tiros y en 0/9 faltas (nunca top-1 en un gol: pase o centro); `SNB_pano1` 9/9 y 6/7 y su clase GOAL responde en los 9 goles (las de TV, 0). Audio y spotter se complementan (unión 33/41; Vandalia: 5 de 12 jugadas solo por audio). Tiros: el umbral doble y el decisor con audio no ganan entre partidos (como §7.30). Goles: grada AST + GOAL `pano1` − silbato → 0 falsos en Vandalia y La Roca, 7 en Mallorca; cadena barata de ocasiones 25 % → 54-67 % con 9/9 goles. Highlights: audio + grada + spotter sube el AUC de orden a 0,75-0,87 y mete los 9 goles en el top-10. El embedding de AST y un detector denso aprendido no superan a la sonoridad; el silbato propio vale como veto, no como detector de faltas. Las opciones de `HighlightsConfig` del informe previo (`docs/informe_audio_highlights.md`) no están en este repo: la integración queda pendiente.
+- **2026-12-14 (tarde)**: la cadena de audio de §7.36 entra en el pipeline (`analytics/audio_features.py`, caché `<vídeo>.audio.npz`; `analytics/audio_events.py` tras `confirm_goals` en `main.py`; `config.AudioEventsConfig`; `EventSpan.source`; backend `MatchEvent.source`; frontend: etiqueta «🔊 audio» en la tarjeta; `docs/uso/audio_eventos.md`; 8 tests sintéticos). Encargo del usuario: analizar tres partidos nuevos de YouTube (Santboià–Ciudad Cooperativa, Marianao Poblet–Atlètic Sant Just, Getafe juvenil–Atlético) con el modelo y la configuración de audio. yt-dlp instalado en el contenedor pero YouTube bloquea la descarga desde este servidor (429 y «Sign in to confirm you're not a bot»): hacen falta los ficheros o cookies del usuario; `scripts/backend_add_match.sh` deja todo listo para subirlos y encolarlos.
+- **2026-12-14 (tarde, 2)**: el usuario subió los tres partidos a `input/`. Recortados a los tramos de juego con `scripts/recorte_partido.py` (fracción de césped + hojas de contactos) y el reloj de los rótulos (`temp/youtube/cortes.sh`, `cortes_getafe.sh`): Santboià 162 → 99 min, Marianao 86 → 82, Getafe 136 → 97. Subidos al backend en dos partes (`scripts/backend_add_match.sh`) y encolados; la GPU 1 precalcula cachés de las partes que van detrás (`scripts/precache_partes.py`). Tracking BoT-SORT + OSNet a 7-9 fps por GPU.
+- **2026-12-15** (rama `exp/audio-eventos`; GPU aprobada para la cola de la mañana): radiografía por clase y modelo
+  (§7.38) a petición del usuario, antes de tocar el afinado de eventos (arquitectura o piezas de PAVE).
+  **Hecho.**
+  - Cola `scripts/spotter_tv/cola_radiografia5.sh` (11:35 → 13:14, 12 trabajos en las dos GPU, solo inferencia):
+    cachés `SNB_pano1`, `AdaSpot_small` (+ `_ctrroi`) y `AdaSpot_big_ctrroi` en Middlesbrough y en los tres partidos de
+    FOOTPASS val. El resto (T-DEED, AdaSpot-b, `SNB_tv3`, `_tv1`, `ARQ_rny008i`, `SNB_tv3_bas`, `tv2r2`, `tv2sn`) ya
+    existía.
+  - Scripts nuevos, todos en CPU: `scripts/benchmark/radiografia_clases.py` (VERSION 2: cinco cajas acierto · confianza
+    · tipo · instante · detección, absolutas y relativas a la línea de fondo de cada modelo; AUC; visibilidad G1/G2/G3;
+    conjuntos `_limpia` y `_cph`; `--informe-global`), `visibilidad_footpass.py` (refactor con `cargar()` y `grupo()`,
+    misma salida), `adaspot_ramas.py` (rama global frente a rama de detalle, evento a evento), `hipotesis_{tdeed,
+    adaspot,pave}.py` (31 hipótesis sacadas de los artículos), `auditoria_gt.py` y `auditoria_gt_limpia.py`.
+  - Extracción de T-DEED, AdaSpot y PAVE con citas comprobadas (`output/radiografia_clases/articulos/*.json`).
+  - Auditoría de la verdad amateur: 197 hojas de 12 fotogramas revisadas por dos revisores visuales automáticos (sin
+    revisión humana; candidatos sacados de los mismos cinco modelos, así que favorece al consenso); verdad
+    limpia en `output/auditoria_gt/<partido>/verdad_limpia.csv` (el CSV del usuario no se toca), protocolo (v) e
+    informe `output/auditoria_gt/informe.md`; 33 dudosos para el usuario.
+  - Verificación: 9 modelos × 6 conjuntos coinciden evento a evento con `radiografia.analyse()`; una implementación
+    independiente coincide en 16 pares; los puntos fuertes y débiles de cada modelo pasaron por dos verificadores
+    (cifras releídas y pruebas escépticas nuevas: `output/radiografia_clases/{verificacion,verif_causas_s,
+    tdeed_fuerte_debil,snb_tv3_fuerte_debil,adaspot_s_fuerte_debil}/`). Solo entra lo sostenido o corregido.
+  - Informe global `output/radiografia_clases/cinco_cajas.md` y ficha `docs/comparativa_benchmark/7.38_*.md`.
+  **Resultados.**
+  - TV, ejecutor en plano: `SNB_tv3` acierta el 85 % y deja sin señal frente a su fondo el 4 %; los que no vieron
+    FOOTPASS, 70-76 % y 11-17 %. Falla el tipo en las clases raras (T-DEED da otra clase al 61 % de los centros y al
+    62 % de los bloqueos; en el bloqueo, 15 de 61 son la acción vecina anotada a ≤ 1 s) y, fuera de dominio, «hay acción» frente al fondo (T-DEED: AUC 0,736 / 0,961 / 0,749 por
+    partido). El instante es el 3-5 % de los eventos; el fuera es ancla (±1 s: recall de T-DEED 53 → 75).
+  - El 17,5 % de FOOTPASS val no se ve en su instante (G2 10,1 %, G3 7,4 %); no contar los eventos G2 sube el F1
+    3,5-4,4 puntos a todos (`SNB_tv3` 82,3 → 85,8; `hip. PAVE` H1). 30 de los 33 saques que pierde `SNB_tv3` no se ven.
+  - Lo fuerte de T-DEED apunta a su preentreno SoccerNet más que a la red (causa probable: el control `ARQ_rny008i`
+    cambia también épocas y lr). La estabilidad de AdaSpot-b
+    entre retransmisiones (relativa: en FOOTPASS queda por debajo de `SNB_pano1`) apunta a sus pesos (`SNB_pano1` es igual de estable) y su precisión temporal no sale de la rama
+    de detalle (recorte central: 55,7 frente a 58,7 %). El fuera y la banda en repeticiones los falla también un T-DEED
+    sin preentreno SoccerNet.
+  - `SNB_tv3`: clases raras bajo el umbral único (umbral por clase cruzado: macro 56,8 → 63,5, micro igual) y bloqueo
+    en EFL 71 → 50 % por la receta (p = 0,03; con umbral propio, −4,9 de F1). `SNB_pano1`: tiro amateur por escala y no
+    por vista, cabezazo apagado, ancla −0,23 s, olvido de EFL (87,5 → 70,9).
+  - Amateur: 32 de 43 y 32 de 44 anotaciones «sin puntuar» están bien; faltan unas 74 y 95 acciones; F1 +2-5 con la
+    verdad limpia (+2,1-4,8 al mismo umbral) y +4-17 con el protocolo (v); el orden no cambia, en parte por construcción (`SNB_tv3` primero, AdaSpot-b último).
+  - Cayeron en la verificación varias atribuciones a la arquitectura (estabilidad y precisión temporal de AdaSpot,
+    techo de diseño en conducción y centro, conducción de `SNB_tv3`), la H5 de AdaSpot y la «definición» de PAVE H10.
+  - Revisión final de la ficha con los controles nuevos (`verif_causas_{b,tv3,pano1}/`): la mala separación de
+    `challenge2` en FOOTPASS es de separación, no de calibración (la AUC no cambia al reescalar), y cualquier
+    reentrenamiento la mejora (`SNB_tv3_bas` 0,869, `ARQ_rny008i` 0,912, `SNB_tv3` 0,954); a igualdad
+    de datos AdaSpot-b `tv1` supera a esa red (71,4 / 76,4 frente a 65,6 / 73,7); en TV las clases raras de `SNB_tv3`
+    fallan por el umbral único, no por escala rebajada (en FOOTPASS su escala sube); la receta le resta algo al fuera
+    (a ±1 s, 69,7 frente a 76,7); `SNB_tv3` reduce los falsos igual en juego que en repeticiones; la rama de detalle
+    sí aporta al tiro dentro de su dominio (SN-BAS test 53,4 → 40,8 con el recorte central); `SNB_pano1` vio unos
+    12.000 clips (checkpoint de la época 5). `challenge2` se entrenó con SN-BAS y SN-v2 mezclados en cada época
+    (`ActionSpotDatasetJoint`).
+  - Revisión tras la crítica (CPU): la caja «tipo» se parte en pico sobrante, evidencia y acción vecina
+    (`output/radiografia_clases/verificacion/tipo_vecinos.{py,log}`): en el bloqueo de FOOTPASS la acción vecina anotada
+    a ≤ 1 s explica 21-36 puntos del «tipo» (T-DEED 60 → 35 %, `SNB_tv3` 55 → 32 %); centro, cabezazo y tiro no cambian.
+    Cota del instante sin el orden de las cajas (`instante_cota.{py,log}`): a ±1 s el recall sube 2,3-4,3 puntos en
+    FOOTPASS y 1,7-3,4 en Middlesbrough. Tiro amateur rehecho con la verdad limpia (en La Roca `challenge2` acierta más
+    que `SNB_pano1` a igual número de falsos, 10 frente a 7 de 11). La ficha se parte en ficha y anexo
+    (`docs/comparativa_benchmark/7.38_radiografia_anexo.md`), con glosario, salvedades al principio del §0 y una línea
+    de PAVE por modelo (sus F1 por clase: bloqueo 35,4, entrada 12,3, banda 82,8).
+  **Trampas.** El suelo del protocolo (picos ≥ 0,01, rejilla desde 0,02) esconde clases de escala muy baja (tiro de
+  `challenge2` en Vandalia, cabezazo de `SNB_pano1`): comparar esas clases a igual número de falsos. Los índices de
+  `articulos/*.json` se citaron con bases distintas en los análisis: citar por sección del artículo. Comparar
+  «recorte central frente a saliencia» al mismo umbral exagera la pérdida (es escala): darla también a su umbral.
+  **Siguientes pasos.** (1) Sin GPU: umbral por clase o reponderación por el prior en `SNB_tv3` (producción necesita
+  visto bueno) y medir FOOTPASS con y sin G2 y el fuera a ±1 s. (2) Revisar a ojo una muestra de bloqueos y entradas
+  de FOOTPASS. (3) Afinado con bloqueo y entrada fuera de `FOOTPASS_COMPLETE`, clave propia de muestreo para los ANY y
+  G2 como «ignorar», con dos semillas (GPU, con visto bueno). (4) Puntuar `SNB_tv4c` en Vandalia y La Roca y comparar
+  el tiro a igual número de falsos. (5) El usuario: revisar los 33 dudosos, fijar convenciones de anotación y decidir
+  la regla «gol → tiro» de `load_gt`. (6) CPU: medir la brecha del jugador pequeño en `ARQ_rny008i` para separar
+  diseño de AdaSpot y preentreno.
+- **2026-12-16** (rama `exp/afinado-iteraciones`): resultado de la noche (§7.40). Ronda 1 (`cola_iter1.sh`, 18:31 → 07:01):
+  receta `SNB_tv3s` con las etiquetas que proponía §7.38 §8 (R2 bloqueo y entrada fuera de `FOOTPASS_COMPLETE`, R3 G2 a
+  «ignorar», r23 ambas con dos semillas, y otra semilla de la base). r23 sube la macro de Middlesbrough 72,8 → 78,5 con
+  dos semillas que coinciden (Δ 0,3); en FOOTPASS el micro se queda (82,3) y la macro cruzada baja 1,4 por bloqueo y
+  entrada; amateur con el umbral del otro partido +1 a +4,6, dentro del ruido de semilla. `SNB_r23_s1` es el mejor micro
+  de TV medido (Mbro 87,1, FOOTPASS 82,8). Los tiros amateur cambian 0-7/11 entre semillas de la misma receta: no sirven
+  para decidir con una semilla. Ronda 2 (`cola_iter2.sh`, desde 07:03): humos bien salvo 1120×630 con clip de 100 (OOM;
+  pasa a 50); `SNB_r23_cw` (pesos √(1/f)) no suma a r23 y hunde La Roca con el umbral de Vandalia (49,3); a las 11:00
+  entrenaba `SNB_pl1_s0` y quedan 6 modelos (≈ 2,5 h cada uno).
+  **Trampas.** La evaluación de `cola_iter1.sh` llamaba a `eval_prf`, que busca `output/benchmark/...` que la cola no crea:
+  los cinco «evaluado X:» del STATUS salieron vacíos. Se rehízo en CPU con `evaluar_iteracion.py`
+  (`output/spotter_tv/eval/ronda1_vara.txt`).
+  **Siguientes pasos.** (1) Al terminar la ronda 2, evaluarla junta con grupos por semilla y completar §7.40 §2.
+  (2) Si r23 se queda, decidir con el usuario si el bloqueo y la entrada de FOOTPASS se miden aparte o se funden (B3).
+  (3) Segunda semilla de la variante que gane antes de llevar nada a producción.
+  **Tarde (17:45).** Ronda 2 evaluada hasta `SNB_r23_c50` (§7.40 §2): el zoom (R5) da el mejor amateur medido (La Roca
+  66,4 con el umbral de Vandalia; una semilla), las pseudoetiquetas no suben el amateur y el clip de 50 empeora todo.
+  `SNB_r23_hier` y `SNB_r23_s1120` fallaron al arrancar por OOM (3,6-4 GB ajenos en la GPU justo tras puntuar):
+  `scripts/spotter_tv/cola_iter2_reintento.sh` (lanzado) los repite al acabar la cola, esperando a la GPU libre.
+- **2026-12-17**: ronda 2 terminada a las 06:38 (el reintento entrenó `SNB_r23_hier` y `SNB_r23_s1120` sin OOM) y evaluada
+  junta (`output/spotter_tv/eval/ronda2_vara.txt`, §7.40 §2). Ninguna variante gana a `SNB_tv3` en todo. Zoom: mejor
+  amateur (La Roca 69,7 / 66,4; una semilla). Pseudoetiquetas (`pl1`, dos semillas): tiros de La Roca 9 y 8 de 11 frente a
+  1-5 de r23, con −2-3 de F1 amateur; Vandalia sigue ciega al tiro. Familias = r23; EMA no suma; 1120×630 (clip 50) pierde
+  Middlesbrough y amateur aunque sube FOOTPASS +2,4 de macro frente a su control; el clip de 50 empeora todo.
+  **Siguientes pasos.** Con visto bueno de GPU: segunda semilla del zoom y zoom + pseudoetiquetas con dos semillas
+  (≈ 7,5 h). Sin GPU: decidir con el usuario si el tiro amateur pesa lo bastante para aceptar −2-3 de F1.
+- **2026-12-17 → 18**: el usuario, leyendo §7.39, pide entender por qué PAVE gana a nuestro afinado y por qué imitarlo no
+  funcionó. Respuesta: copiamos lo que no da los puntos (ensemble, fondo 0,05, umbral por clase; §7.33) y la palanca es el
+  estado del juego, que §7.24 §2b midió mal (rasgos a mano + árbol, +1,2). Plan de cuatro pasos acordado: (1) techo con las
+  posiciones perfectas de FOOTPASS sobre el spotter congelado (opción A), (2) degradarlas como nuestro tracking, (3) nuestro
+  tracking real en val, (4) mejorar el tracking donde duela; fusión dentro de T-DEED (B) solo si A gana. Permiso de GPU
+  para la sesión.
+  **Hecho (§7.41, `scripts/estado_juego/`, `docs/uso/estado_juego.md`)**: comprobación del reloj h5 ↔ etiquetas ↔ caché en
+  los 51 partidos (todo cuadra; el spotter marca 0-2 pasos tarde; solo 6-11 de 22 en plano), datos a 12,5 Hz (829 MB),
+  modelo de 2,6 M parámetros (atención entre los 22 + transformer de 30 s) y entrenador con reserva fija de 6 partidos;
+  val solo mide. Tres variantes y dos semillas. **Oficial Macro-F1@0,15 en FOOTPASS val: curvas + posiciones 66,7
+  (67,2 / 66,2), solo curvas 61,3 (61,9 / 60,6), solo posiciones 54,7; producción 54,7, `SNB_tv3L` 57,5, PAVE 60,9.** Al
+  umbral óptimo F1 87,1-87,5 frente a 82,3 y macro de 6 clases 79-80 frente a 75-76. Suman en banda (57 → 90), pase (74 →
+  88), conducción, centro y cabezazo; nada en tiro. El control gana a producción solo por calibración. Primera cifra por
+  encima de PAVE en sus partidos y primera que mueve FOOTPASS fuera del ruido entre semillas.
+  **Siguientes pasos.** Paso 2 propuesto al usuario (pendiente de visto bueno): nueve entrenamientos (~4 h con 2 GPU) con
+  las posiciones degradadas por separado y juntas: solo en plano, sin rol, equipo con 15 / 30 % de errores, ruido de 1 /
+  3 m, 15 % de huecos, y todo junto. Después paso 3 (nuestro tracking en game_18/24/47) y, si aguanta, B.
+
+- **2026-12-18 (tarde) · Esquemas de PAVE y de nuestra cadena equivalente.** Petición del usuario: un esquema lo más
+  visual y técnico posible del funcionamiento de PAVE y otro igual señalando lo sustituido por nuestro T-DEED. El informe de
+  PAVE (arXiv 2606.28389, 2 páginas) solo trae una figura (el codificador del DST, recortada e incluida), así que se
+  dibujaron las dos láminas A3 completas: entrada → TAAD → DST → ensemble, y entrada → `SNB_tv3` → «estado del juego» →
+  arnés, con las cifras del informe, de `pave_valoracion.md` §1, de §7.41, de `modelo.py` y de `SNB_tv3/args.json`.
+  Herramientas: SVG escrito a mano y PyMuPDF (en el host, `pip install --target`) para PDF y PNG, python-docx para el Word;
+  en el contenedor no hay navegador (Playwright sin Chromium) ni cairosvg, y MuPDF ignora `marker` y `stroke-dasharray`.
+  Salida en `docs/estado_del_arte/pave_esquema/` (`esquemas_pave.pdf`, `.docx`, SVG y PNG); generador `scripts/esquema_pave.py`;
+  informe y figura guardados en `papers/PAVE-2606.28389v1.{pdf,md}`. Sin GPU.
+- **2026-12-18 → 19 · Paso 2 del estado del juego, balón y por qué valen tanto las posiciones (§7.42).** Paso 2
+  (`cola_paso2.sh`, 10 carreras, 13:45 → 18:35 del 18-12): rol, equipo (15 / 30 % de errores) y huecos (15 %) no importan
+  (67,0-67,4); solo jugadores con caja, ruido de 1 / 3 m, sin coordenadas de campo y todo junto caen al control
+  (61-62,6). Balón de `yolo11s_snt_ball` en los 51 partidos (`balon.py`, 7,5 h en 2 GPU) como token 23: nada (67,5 frente
+  a 67,2; ninguna degradada mejora). El 19-12 el usuario pregunta por qué las posiciones exactas de los 22 valen tanto y
+  si se puede sobrellevar. Estudio sin GPU (`sensibilidad.py`): (1) el modelo lee **velocidades** (sin ellas 10; sin
+  posición −3; ruido de 1-3 m en la posición con velocidad exacta −0,5); el `ruido` de `degradar.py` recalculaba la
+  velocidad de posiciones ruidosas y la destrozaba (correlación 0,36 con 1 m): medía velocidad, no precisión. (2) La
+  ganancia de recall está en los eventos sin ninguna caja (G2, 614 eventos: 48 → 82 %; > 8 s sin nadie en plano: 23 →
+  77 %); con el ejecutor en plano +1,7 y −27 % de FP. (3) El paper de FOOTPASS (arXiv 2511.16183): posiciones del propio
+  vídeo de TV, los no visibles «se infieren»; en los datos, los tramos sin caja son interpolación lisa (|acel| 20× menor)
+  con codos en los eventos (×5 frente al azar) y la fila del ejecutor coincide con la posición anotada en el 74-79 % de
+  los eventos que nadie ve: **fuga de la etiqueta** en los datos tácticos; PAVE la aprovecha igual. (4) Reentrenos sin la
+  fuga (`reimputar` = nuestra interpolación lineal sin anclas; `sin_repeticiones`; `cola_fuga.sh`): las dos primeras
+  carreras murieron en la época 13 al cortarse la sesión que las lanzó (cliente `docker exec -i` perdido; repetidas con
+  `setsid` en `cola_fuga_resto.sh`); cola terminada a las 13:36: `reimputar` 62,3 / 63,6 oficiales frente a 61,9 / 60,6 del control (+1,7, al borde del
+  ruido; nada al umbral óptimo; −10 % de FP), `reimputar,sin_repeticiones` 61,8, `sin_repeticiones` 65,0 pero sigue
+  ganando donde no ve a nadie (recall G2 67 frente a 48: la fuga viaja por el contexto de 30 s). **Lectura**: no hace falta precisión de metro sino velocidades suaves (homografía y posición de
+  campo filtradas); la parte real (juego visible) es pequeña; la palanca gratis es la segunda etapa sobre las curvas
+  (54,7 → 61,9 oficial); los pasos 3-4 (tracking) no se justifican para FOOTPASS; reportar la fuga en el TFG. Docs:
+  `7.42_estado_juego_fuga.md`, `docs/uso/estado_juego.md`.
+- **2026-12-19 (tarde) · Cierre de la vía «estado del juego» (§7.43).** El usuario aprobó el orden propuesto: (1) cerrar los
+  pasos 3-4 (tracking para FOOTPASS; anotado en hoja de ruta, 7.42 y memoria), (2) llevar la segunda etapa solo sobre
+  curvas (`EJ_solo_spot`, 54,7 → 61,9) al pipeline midiéndola antes en Middlesbrough y amateur, (3) anotar la fuga en la
+  valoración de PAVE. Hecho `aplicar.py` (caché de `SNB_tv3` → caché del pipeline con las 8 clases de la segunda etapa,
+  PASS / HIGH PASS repartidos, OUT / FREE KICK / GOAL y cabeza SN copiados; remuestreo a 12,5 Hz). Vara de §7.40 con dos
+  semillas y su media: **no viaja**: FOOTPASS +1,5-2,1 de F1, Middlesbrough 86,3 → 84,7-85,2 de F1 y 81,0 → 75-76 de
+  mAP@1 (caen centro 93 → 79 y entrada 57 → 25: definiciones de etiqueta de FOOTPASS), Vandalia 72 → 56-64, La Roca 66 →
+  45-56 (sin remuestrear igual). **No va al pipeline**; la vía queda cerrada entera. Nota de la fuga añadida a
+  `pave_valoracion.md` §0. Sin GPU salvo inferencias de segundos. Pendiente del usuario: commit de `scripts/estado_juego/`
+  (`degradar`, `balon`, `sensibilidad`, `aplicar`, colas), 7.42, 7.43 y docs tocados.
+- **2026-12-19 (tarde)**: resumen en llano de la radiografía de T-DEED por dominio (`7.38_resumen_por_dominio.md`), porque el
+  usuario no sacó de §7.30 y §7.38 qué falla en cada sitio: tabla por conjunto (detectar frente a clasificar, cinco cajas de
+  `challenge2` y `SNB_tv3`) y los parámetros temporales (1 de cada 2 fotogramas, 12,5 muestras/s, clip de 100 muestras = 8 s,
+  paso de 2 s entre clips, radio de positivo ±0,32 s). Sin cifras nuevas ni GPU.
+- **2026-12-19 (noche) → 20 · Posiciones de nuestro tracking frente a FOOTPASS (§7.44).** Cola desatendida: `tracking_val.py`
+  en los 3 de val (game_18 GPU 0 → game_47; game_24 en la GPU 1 junto a las referencias `t_plano_sinrol` y
+  `t_plano_sinrol_der`) terminó a las 02:06 con tiempos reales de 4,3-5,5 h por partido (tracking 2,5-3,6 h, equipos
+  0,7-0,9 h, homografía 1 h), no las 2,5 h estimadas. `cola_posiciones.sh` arrancó a las 02:09 y **falló el banco en los
+  tres partidos** (`velocidad_serie` usaba fotogramas flotantes como índice) y con él las variantes base, sin huecos y
+  huecos 3 s; solo salió el oráculo (63,4 frente a 63,7, −0,3). El 20-12 por la mañana: índice corregido
+  (`np.rint(...).astype(int)`), banco, nueve npz y las tres evaluaciones repetidas a mano en 15 min (GPU libre). Resultado:
+  banco por eslabón (recall 90-97 %, precisión 77-91 %, pureza 95-96 %, tracklets de 4,8-6,9 s con 122-153 fragmentos
+  por jugador y mitad, H en 69-75 %, error 0,56-0,74 m de mediana, H propagada 1,1-2,6 m con p90 de 13-15 m, velocidad
+  0,47-0,71 m/s de error con suelo 0,2-0,26, equipo 96 %); segunda etapa con nuestras posiciones: `t_plano_sinrol` 62,0
+  interno (control 61,5, FOOTPASS 63,7), oficial 61,9 = 61,9 del control con micro 81,3 frente a 79,1 (suben pass, cross,
+  header; cae tackle 17 → 9); sin interpolar 62,9 > 1 s 62,0 > 3 s 62,6. Lectura: empate con el control; la pérdida está en
+  identidad y H propagada, no en velocidad; `game_18` (18 % de H propagada) es el peor en todo. Documentado en 7.44, fila de
+  §7 y hoja de ruta. Trampa: los ficheros de `output/` que escribe el contenedor son de root; redirigir dentro del
+  contenedor. Pendiente del usuario: decidir entre trackear los 48 de train (~9 días de una GPU) o mejorar identidad y H
+  con el banco; commit de `scripts/estado_juego/tracking_*.py`, `preparar_tracking.py`, `evaluar_tracking.py`,
+  `cola_posiciones.sh`, 7.44 y docs tocados.
+- **2026-12-21 · Plan «cámara amateur» sin etiquetas (§7.45), rama `exp/camara-amateur`.** Por la mañana, aclaraciones al
+  usuario con cifras de los documentos: «Interno» y «Oficial» son dos métricas, no dos fuentes de posiciones; la segunda
+  etapa ya está probada con nuestro tracking (empate); su ganancia sobre `SNB_tv3` equivale al umbral por clase honesto
+  (§7.41: 63,5 frente a 62,9 en la vara interna) y no viaja a SN-BAS ni amateur (§7.43); PAVE también lee curvas, pero por
+  jugador y con el estado del juego certificado; `AdaSpot_big_tv1` es AdaSpot-b afinado (la «b» es «big»); `tv3s` =
+  planificador arreglado, `tv3L` = 6 épocas, `ENSE9` = fusión por eventos de los 9 afinados de §7.32 (+1,1, dentro del
+  ruido). Corregido un error mío: Cabado no mide adaptar con un partido (sus dominios nuevos son conjuntos de test de un
+  partido). El usuario descarta un dataset amateur (cámaras y resoluciones distintas por partido) pero ofrece anotar 2-4
+  partes si no es trampa: protocolo acordado (partidos distintos de La Roca y Vandalia, solo tiros y goles con clases
+  completas parciales, resto pseudoetiquetas, umbral que viaja, dos semillas, no-regresión en TV). Aprobado el plan de tres
+  noches. Hecho: `cola_zoom.sh` (noche 21 → 22: `SNB_r23_zoom_s1`, `SNB_pl1z_s0/_s1`; receta exacta de `cola_iter2.sh`),
+  `--cam-aug P` en `train_fase1` (`fase1_data.cam_params/cam_degrade`: detalle 0,4-0,8, JPEG 25-60, gamma, saturación;
+  0,4 s/clip con OpenCV; apagado por defecto, camino de siempre idéntico comprobado), `remuestrear_cache.py` (caché de un
+  vídeo a 25 fps devuelta a la rejilla original; ida y vuelta con correlación 0,99 en SHOT) y `cola_camsim.sh` (noche
+  22 → 23, espera al FIN de la 1: `SNB_cam_s0/_s1` y `SNB_tv3_25fps` / `SNB_r23_zoom_25fps` con ffmpeg). Medido: amateur
+  1080p a 30 fps y 2,4-9 Mb/s; el pipeline los ve a 15 Hz (modelo a 12,5). Las colas esperan a las 20:00 y a GPU libres
+  (otros usuarios las ocupaban). Documentación: 7.45 con método y resultados pendientes, fila `--cam-aug` en
+  `docs/uso/spotter_tv.md`. Pendiente del usuario: commit de `exp/estado-juego` antes de mezclar; elegir qué partes anota.
+- **2026-12-21 (tarde) · Esquemas de PAVE, v2 comparada.** Queja del usuario sobre la v1 (18-12): las dos láminas eran
+  cajas de texto con estructuras distintas y no se podían comparar; pide algo más gráfico y con más explicaciones, en el mismo
+  documento. Hecho con dos workflows de agentes (sin GPU): (1) tres lectores verificaron las cifras contra sus fuentes y un
+  cuarto escribió la librería de pictogramas `scripts/esquema_comparado/base.py` (campo cenital con atención, fotogramas,
+  tracklets, tensores, U temporal, curvas, votación, barras; lo que MuPDF no pinta queda en su docstring); las cifras quedaron
+  en `scripts/esquema_comparado/HECHOS.md`; (2) un agente por lámina dibujó y otro la revisó (cifras, solapes, lenguaje
+  llano), después uno igualó las cuatro y otro montó `generar.py`. Salida en `pave_esquema/`: `esquemas_pave.pdf` (9 páginas
+  A3: portada + cada lámina con su página de explicación), `.docx` con la misma secuencia, y `lamina_{1..4}_*.{svg,png}`.
+  Cada lámina pone PAVE arriba y nuestra cadena abajo con las mismas columnas y una banda =/≠/≈ en medio. Corrige la v1:
+  1,96 M de parámetros en la etapa 2 (no 2,6 M), 4000 clips × 2 épocas en 1 GPU, NMS suave ±12 pasos, 8,7 jugadores con
+  caja por paso, y el 67,2 / 66,7 marcado como fuga (§7.42) con la escalera honesta 54,7 → 61,3 → 63,0 → 66,7 y «no viaja»
+  (§7.43). La v1 queda en `pave_esquema/v1/` (`scripts/esquema_pave.py` escribe ahora ahí). Regenerar:
+  `PYTHONPATH=<pymupdf y python-docx> python3 scripts/esquema_comparado/generar.py`.
+- **2026-12-21 (noche) · Diapositiva sencilla de PAVE frente a nuestra cadena.** El usuario rechaza las láminas A3 con
+  texto: quiere una imagen para PowerPoint donde se vean de un vistazo las semejanzas y las diferencias, sin explicar cada
+  bloque. Workflow de diseño: tres maquetas 16:9 (carriles, vía que se separa y se junta, tabla en espejo), jurado de tres
+  lentes (audiencia, exactitud frente a la ficha, diseño) → gana la tabla en espejo (25,5 frente a 23 y 22), pulido y
+  revisión final. Filas: entrada (=, mismos partidos y datos), etapa 1 (≠, jugador a jugador con su caja 2 s frente a imagen
+  entera 8 s), etapa 2 (=, lo visto + posiciones de los 22 durante 30 s; la nuestra marcada «experimento · no está en
+  producción»), decisión (≠, 4 modelos que votan frente a 1) y salida (≠, solo PAVE dice quién). Afirmaciones contrastadas
+  con `papers/PAVE-2606.28389v1.md`, `pave_valoracion.md` §1, `modelo.py` y `spotter_tv.md`. Salida
+  `pave_esquema/diapositiva_pave_vs_nosotros.png` (3840 × 2160) y `.svg` (1600 × 900, vectorial para PowerPoint); generador
+  `scripts/esquema_pave_diapositiva.py` (solo PyMuPDF, en el host). MuPDF aplana el `rx` de `<rect>`: esquinas como arcos.
+  Notas del orador en el docstring. Sin GPU.
+- **2026-12-22 · Correlación v1 ↔ diapositiva de PAVE.** Al usuario le gusta la diapositiva 16:9
+  (`diapositiva_pave_vs_nosotros.png`, de otra sesión) y la usará; pregunta si la v1 del 18-12 era correcta, porque la ve muy
+  distinta, y pide una correlación entre los dos esquemas. Workflow de 4 agentes (sin GPU): dos verificadores adversariales
+  comprobaron contra la fuente primaria 38 afirmaciones sobre la v1 (36 confirmadas, 1 refutada, 1 dudosa); un agente dibujó y
+  otro revisó `pave_esquema/correlacion_v1_diapositiva.{png,svg,pdf}` (16:9, generador `scripts/esquema_comparado/correlacion.py`):
+  miniaturas de las dos láminas de la v1 con las columnas numeradas 1-5, la diapositiva con las filas numeradas igual y una tabla
+  que pone cada caja de la v1 en su fila, con los fallos confirmados en rojo. Respuesta: la v1 era correcta en estructura (la
+  misma cadena; cambian el zoom y la orientación: cada columna de la v1 es una fila de la diapositiva); sus fallos son de detalle
+  (1,96 M y no 2,6 M; 1 GPU sin mixup; NMS suave ±12; 8,7 jugadores con caja; el modelo D en paralelo; +4,2 sobre A y +3,7 sobre
+  el mejor; 285 entradas en train; valores del baseline atribuidos a PAVE) salvo el 66,7 frente a 60,9, invalidado por la fuga y
+  porque no es la misma prueba. Dos de esos fallos seguían en `pave_valoracion.md` (el ensemble «reduce varianza»: la distancia
+  val → challenge es 5,5 · 1,6 · 2,0; y los baselines de FOOTPASS escritos como cadena): corregidos. La diapositiva simplifica
+  dos cosas que convendría saber al presentarla: PAVE no recorta la imagen de cada jugador (la red ve el fotograma entero y
+  RoI-Align toma la zona de cada uno) y los 2 s y 30 s de PAVE son del baseline de FOOTPASS (su informe no da los suyos).
+
+- **2026-12-22 (mediodía)**: el usuario pregunta cómo fueron las ejecuciones de la noche.
+  - **Estado.** `cola_zoom.sh` terminó a las 03:48 con las tres carreras sanas (rc=0, ~1,5 h de entrenamiento y 1 h de
+    puntuar cada una). `cola_camsim.sh` pasó Vandalia y La Roca a 25 fps (04:16) y duerme hasta las 20:00.
+  - **Revisión.** Workflow de 6 agentes, sin GPU: amateur por clase y tiros sin umbral; TV y suelo de ruido sobre los 23
+    JSON de `iteraciones/`; salud de las carreras y pseudoetiquetas; comprobación de la noche 2; y dos escépticos, de
+    estadística y de método. Ninguna conclusión refutada, todas matizadas (§7.45 §0-§3).
+  - **Resultados.**
+    - El zoom da ≈ +2-3 de F1 en La Roca: probable pero no demostrado, por la selección del s0 y por ser un solo partido.
+    - En los tiros de La Roca manda la semilla (s1 casi ciega en todas las recetas sin pseudoetiquetas).
+    - Las pseudoetiquetas ordenan mejor los tiros (AP 0,55 → 0,79) y cuestan conducciones; no tienen tiros, conducciones
+      ni negativos.
+    - La producción real (caché fundida) da 66,0 / 65,1 en La Roca.
+  - **Fallo del cargador.** `persistent_workers=True` impide que `train_ds.epoch` llegue a los workers, así que cada época
+    repite los clips de la época 0. Afecta a todas las carreras de fase 1 y probablemente a `SNB_tv3`/`SNB_tv3L`; el mismo
+    patrón está en `train_adaspot.py` y `scripts/arquitectura/entrenar.py`. Queda en duda «más épocas no ayuda» (§7.27).
+    Arreglarlo rompe la comparación pareada de la noche 2. El usuario elige arreglarlo y medirlo esa misma noche:
+    `persistent_workers=False` en los tres entrenadores, comprobado en CPU (`[[0], [1], [2]]`).
+  - **Noche 2.** Comprobada y lista, con avisos (§7.45 §6): el remuestreo lineal rebaja picos y mete ±3 en «otro» y ±2
+    tiros en las filas `_25fps` (hay un arreglo probado); `source25.mp4` va 60-67 ms tarde; `esperar_gpu` no tiene hora
+    tope. Análisis en `output/analisis_noche_2212/`.
+  - **Cambio de la noche 2.**
+    - `remuestrear_cache.py` ahora conserva los picos con un máximo en la fila más cercana; da exactamente la variante
+      probada.
+    - `cola_camsim.sh` se paró (15:55) y se sustituyó por `cola_epoca.sh` (STATUS `[epoca]`): `SNB_r23_zoomep_s0/_s1`
+      más la prueba de 25 fps; solo arranca afinados entre las 20:00 y las 7:00 y no puntúa afinados con rc ≠ 0. Tabla:
+      `eval/epoca_noche2.txt`.
+    - `cola_camsim.sh` queda para otra noche, con zoomep como referencia.
+  Después, a pregunta del usuario (qué hace la etapa 2 con un tiro y un pase casi a la vez, y dónde entra el 0,15): en los 3
+  partidos de val, 36 momentos con pico de tiro de `SNB_tv3` ≥ 0,4 y pase o pase alto ≥ 0,2 a menos de 0,5 s (picos de tiro
+  a < 0,5 s fundidos), contados a 0,15 frente a las etiquetas: sin etapa 2 salen siempre tiro y pase (tiros: 15 reales y 21
+  falsos; pases: 8 y 28); con `EJ_solo_spot`, tiros 11 de 15 reales y 11 de 21 falsos, pases 7 de 8 y 22 de 28. Quita la
+  mitad de los tiros falsos a cambio de 4 reales: reajusta la confianza, no «lee la jugada». El 0,15 es la regla de conteo
+  de PCBAS, no la de producción: allí tiro a 0,3 (NMS 4 s) y acciones a un umbral automático por partido de 0,2 a 0,5, con
+  la acción de más nota dentro de 12 fotogramas (`SPOT_CROSS_CLASS_NMS_FRAMES`; el tiro no compite con los pases).
+  Qué le hace la etapa 2 (`EJ_solo_spot`) a las curvas de `SNB_tv3` en val (`scripts/estado_juego/efecto_curvas.py`, cifra
+  oficial reproducida en todas las variantes; salida en `output/estado_juego/efecto_curvas/`; imagen 16:9
+  `pave_esquema/etapa2_efecto_curvas.png`, generador `scripts/esquema_comparado/etapa2_curvas.py`): calibra (los picos de 0,3-0,5
+  aciertan el 25 % → 52 %), calla falsas alarmas a 0,15 (4.430 → 1.830) y corrige un retraso de ~1 paso; no separa mejor lo
+  bueno de lo malo (AUC 0,95 → 0,94; mejor umbral por clase 65,0 → 64,7) ni elige mejor la clase (86,9 % → 86,9 %: arregla 197,
+  estropea 196); pierde eventos reales (sobre la raya 93,7 → 88,4 %; tiro 97 → 75 %, entrada 46 → 15 / 0 %). Las dos semillas
+  coinciden; solo las posiciones de FOOTPASS con fuga mejoran el orden y la clase.
