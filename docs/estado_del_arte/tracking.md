@@ -254,8 +254,10 @@ se indica cuando no es así. Nada de cámara panorámica: todo lo de abajo es c�
 - **Lo que no aplica**: UCMCTrack (homografía fija), pseudo-profundidad (SparseTrack y derivados), los end-to-end
   (10 puntos por detrás en deporte, 8 GPUs de entrenamiento, sin pesos de fútbol), y entrenar una asociación aprendida
   (CAMELTrack/TDLP) sin verdad propia de tracking en nuestro dominio.
-- **Licencias**: Deep-EIoU, GTA-Link, su OSNet "sports" y GTATrack no tienen licencia; ARC-SORT, McByte++, SMP y TDLP
-  habría que comprobarlas; ultralytics es AGPL-3.0; TrackLab/CAMELTrack y PnLCalib son abiertos (MIT / GPL-3.0 según módulo).
+- **Licencias** (revisadas el 2026-12-24): GTA-Link es MIT desde diciembre de 2024; McByte++ y CAMELTrack, Apache-2.0;
+  TDLP y TrackLab, MIT; PnLCalib, GPL-2.0 o posterior; ultralytics, AGPL-3.0; Deep-EIoU no tiene licencia. ARC-SORT, SMP
+  y GTATrack, sin comprobar. Detalle: nota 12 de `docs/investigacion/research_notes/Estado del arte identidad persistente
+  y posiciones/`; el estado del arte de identidad a partido entero, en el informe del mismo nombre de `reports/`.
 
 ## 5. Siguientes pasos
 

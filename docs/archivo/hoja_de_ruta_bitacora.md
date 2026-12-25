@@ -852,3 +852,29 @@
   prueba para no cargar Ollama en una GPU ocupada por otros). Trampas: el `yt-dlp` de `pip` con Python 3.10 es antiguo y
   no resuelve el reto de YouTube (1 min 50 s y solo 360p), de ahí los binarios; AST va en media precisión y en CPU no
   termina. Este servidor queda en `exp/camara-amateur`; `exp/audio-highlights` está subida (commit `52dd1cd`).
+  Después (misma noche): el usuario lo subió (`2ce6b19`) y lo lanzó en el servidor **flashback**
+  (`/media/dd1/Projects/Vicenç/Sports-Classification`). «Los partidos» eran los 10 pares partido–resumen del piloto de
+  highlights planteado por la mañana (`output/investigacion/pares_youtube.csv`, 2 por canal: Federació Catalana, Real
+  Sociedad, Betis, Espanyol, Cádiz; los 20 vídeos comprobados disponibles; 5 partidos van a 60 fps). Lanzados los 5 de
+  30 fps. Revisión del script con 8 agentes (4 dimensiones, cada hallazgo verificado): el corte con `-c copy` no
+  desincroniza (0 ms entre los fotogramas que lee OpenCV y el audio; el recorte de prueba saca el gol anotado de La Roca
+  como `goal` de audio en 124,9 s frente a 128,5 s reales); 26 de 27 hallazgos confirmados, ninguno bloqueante. Corregido:
+  resultados y cachés de un recorte anterior que se reutilizaban, comprobación de herramientas del host, `awk` con coma
+  decimal (59,94 fps sin reducir), bash anterior a 4.4, falso «sin audio», tiempos de la lista sin validar, parar el script
+  no paraba el análisis del contenedor (trap + `pkill`/`docker kill` + `flock` dentro), espera de GPU sin límite ni log,
+  aviso cuando el VLM no lee el marcador, `MARCADOR=0`, descarga del VLM de Ollama al acabar, columna `estimado` en
+  `eventos.csv`. Sin arreglar (documentado en la cabecera): ficheros locales `.ts`/`.mts` y de fps variable. **Pendiente**:
+  el análisis del piloto en sí (alinear resumen con partido y la suma tiro + audio + SoccerHigh) sobre lo que deje flashback.
+- **2026-12-24 · Plan de identidad persistente, cámara y posiciones fuera de plano.** Petición del usuario: un plan para
+  cuando se libere la gráfica (id persistente por dorsal y otras señales, interpolación de los jugadores fuera de cámara,
+  evaluación contra FOOTPASS, estadísticas por jugador más adelante, rama nueva) y una búsqueda profunda del estado del
+  arte. **Hecho**: 15 notas e informe en `docs/investigacion/`, con sus citas verificadas en una segunda pasada (88
+  correcciones aplicadas); plan y tres anexos en `docs/identidad/`. Pruebas en CPU con el código local (nota 14, guiones en
+  `output/plan_identidad/`): el tracker se repite idéntico desde un volcado en un plano de 2,4 s; los logits del dorsal son
+  lineales en el token de 256; la detección no depende de los demás fotogramas del lote. **Hallazgos**: la H «del modelo»
+  de §7.44 incluye H no fiables (fuga reproducida con datos sintéticos; peso en val sin medir); las cajas de FOOTPASS están
+  interpoladas en huecos de menos de 50 fotogramas; la imagen de Docker no trae `lap`. **Revisión del plan**: seis
+  revisores previstos; terminaron tres (viabilidad, evaluación y coherencia) y sus hallazgos están aplicados; los de
+  código, fidelidad y cobertura se cortaron con la sesión, y las referencias al código y las cifras se comprobaron a mano.
+  **No probado**: nada en GPU, con media precisión ni en un partido entero; la cobertura del dorsal en TV; el h5 de
+  FOOTPASS (no está en `mint2`). **Pendiente**: las nueve decisiones del usuario (`docs/identidad/plan.md` §9) y la fase 0.

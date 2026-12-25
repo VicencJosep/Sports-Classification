@@ -12,7 +12,8 @@ tracking) y los eventos de audio (``analytics/audio_events.py``, ``source="audio
     CUDA_VISIBLE_DEVICES=1 python -m scripts.acciones_audio 36ef6d13ddb3bc2e:first-half 36ef6d13ddb3bc2e:second-half
 
 Con ``--video`` analiza un vídeo suelto, sin backend: deja ``telemetry.json``, ``audio_events.json`` y ``eventos.csv`` en
-``--output-dir`` (lo usa ``scripts/partidos_youtube.sh``).
+``--output-dir`` (lo usa ``scripts/partidos_youtube.sh``). Las cachés anteriores al vídeo se recalculan, ``--sin-marcador``
+se salta la lectura del rótulo con el VLM y, si se usó Ollama, el modelo se descarga de la GPU al acabar.
 
     CUDA_VISIBLE_DEVICES=1 python -m scripts.acciones_audio --video output/partidos/x/video.mp4 --output-dir output/partidos/x/analisis
 """
@@ -31,9 +32,9 @@ from pathlib import Path
 
 import config
 from analytics.audio_events import add_audio_events
-from analytics.audio_features import ensure_audio_features
+from analytics.audio_features import audio_cache_path, ensure_audio_features
 from analytics.engine import FullMatchTelemetry, PossessionChangeAction, calibrate_spot_thresholds, spotted_ball_actions, spotted_event_spans
-from core.ball_spotting import TDEEDSpotter, ensure_pipeline_scores, read_scores, scores_cache_path
+from core.ball_spotting import TDEEDSpotter, ensure_pipeline_scores, pipeline_cache_tag, read_scores, scores_cache_path
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 log = logging.getLogger("acciones_audio")
@@ -41,7 +42,7 @@ STORAGE = Path("backend/storage")
 API = "http://localhost:8100/api"
 
 
-def analyze_video(video: Path, out: Path, name: str) -> list:
+def analyze_video(video: Path, out: Path, name: str, use_scoreboard: bool = True) -> list:
     """Cachés de T-DEED y audio, acciones, eventos y goles de ``video``; escribe ``out/telemetry.json`` y devuelve los eventos."""
     cfg = config.PipelineConfig()
     spot_cfg = cfg.ball_spotting
@@ -75,16 +76,50 @@ def analyze_video(video: Path, out: Path, name: str) -> list:
     tel_path.write_text(json.dumps(tel.to_telemetry(), indent=2))
     try:
         from analytics.goals import confirm_goals
-        tel.events, tel.goals = confirm_goals(video, out, tel.events, cfg.highlights)
+        tel.events, tel.goals = confirm_goals(video, out, tel.events, cfg.highlights, use_scoreboard=use_scoreboard)
         log.info("%s: goles confirmados %s", name, [g["t_s"] for g in (tel.goals or {}).get("confirmed", [])])
     except Exception:  # noqa: BLE001 - sin tracking puede faltar algo; los goles por audio siguen
         log.exception("confirm_goals falló; se sigue sin goles por marcador")
     tel.events, summary = add_audio_events(video, out, tel.events, tel.ball_actions, cfg.audio_events, spot_cfg,
                                            goals_summary=tel.goals)
     tel_path.write_text(json.dumps(tel.to_telemetry(), indent=2))
-    log.info("%s: %d acciones, %d eventos (audio: %d goles, %d tiros) en %.0f s", name, len(actions),
-             len(tel.events), summary["n_goals"], summary["n_shots"], time.time() - t0)
+    sb = (tel.goals or {}).get("scoreboard")
+    marcador = ("no pedido" if not use_scoreboard else "NO leído (VLM no disponible o fallo: ver avisos)" if sb is None
+                else "sin rótulo legible" if not sb["available"]
+                else f"{sb['n_valid']}/{sb['n_samples']} lecturas, {len(sb['changes'])} cambios")
+    log.info("%s: %d acciones, %d eventos (audio: %d goles, %d tiros; marcador: %s) en %.0f s", name, len(actions),
+             len(tel.events), summary["n_goals"], summary["n_shots"], marcador, time.time() - t0)
     return tel.events
+
+
+def unload_vlm() -> None:
+    """Ollama deja el VLM cargado 5 min tras la última consulta (10-14 GB de una GPU compartida): se descarga ya.
+    Solo si está cargado: pedir la descarga de un modelo que no lo está lo cargaría primero."""
+    h = config.PipelineConfig().highlights
+    if h.vlm_api != "ollama":
+        return
+    try:
+        with urllib.request.urlopen(f"{h.vlm_base_url}/api/ps", timeout=10) as r:
+            loaded = {m.get("name") for m in json.load(r).get("models", [])}
+        if h.vlm_model in loaded:
+            body = json.dumps({"model": h.vlm_model, "keep_alive": 0}).encode()
+            req = urllib.request.Request(f"{h.vlm_base_url}/api/generate", data=body, headers={"Content-Type": "application/json"})
+            urllib.request.urlopen(req, timeout=60).read()
+            log.info("VLM %s descargado de Ollama", h.vlm_model)
+    except (OSError, ValueError):  # sin Ollama o respuesta rara: no hay nada que descargar
+        pass
+
+
+def drop_stale(video: Path, out: Path) -> None:
+    """Cachés de este análisis anteriores al vídeo (se volvió a recortar o a bajar): se borran para recalcularlas."""
+    cfg = config.PipelineConfig()
+    spot = cfg.ball_spotting
+    tags = {spot.model_name, spot.event_model_name, pipeline_cache_tag(spot), cfg.audio_events.companion_model} - {""}
+    t = video.stat().st_mtime
+    for p in [scores_cache_path(video, tag) for tag in sorted(tags)] + [audio_cache_path(video), out / "scoreboard.json"]:
+        if p.exists() and p.stat().st_mtime < t:
+            log.warning("%s es anterior al vídeo: se borra y se recalcula", p)
+            p.unlink()
 
 
 def write_events_csv(events: list, path: Path) -> None:
@@ -92,11 +127,12 @@ def write_events_csv(events: list, path: Path) -> None:
     tmp = path.with_name(path.name + ".tmp")
     with open(tmp, "w", newline="") as f:
         w = csv.writer(f)
-        w.writerow(["minuto", "segundo", "evento", "confianza", "origen"])
+        w.writerow(["minuto", "segundo", "evento", "confianza", "origen", "estimado"])
         for e in events:
-            t = (e.start_s + e.end_s) / 2
+            t = round((e.start_s + e.end_s) / 2, 1)
+            origen = e.source or e.goal_source or "spotter"
             w.writerow([f"{int(t) // 60}:{int(t) % 60:02d}", f"{t:.1f}", e.label, f"{e.peak_confidence:.3f}",
-                        e.source or e.goal_source or "spotter"])
+                        "spotter" if origen == "tdeed" else origen, "si" if e.estimated else ""])
     tmp.replace(path)
 
 
@@ -119,11 +155,21 @@ if __name__ == "__main__":
     ap.add_argument("parts", nargs="*", metavar="partido:parte", help="partes del backend")
     ap.add_argument("--video", type=Path, help="vídeo suelto, sin backend")
     ap.add_argument("--output-dir", type=Path, help="carpeta de resultados de --video")
+    ap.add_argument("--sin-marcador", action="store_true", help="con --video: no leer el rótulo del marcador con el VLM")
     args = ap.parse_args()
     if bool(args.video) != bool(args.output_dir) or bool(args.video) == bool(args.parts):
         ap.error("indica partes del backend o bien --video con --output-dir")
     if args.video:  # sin try: el que llama necesita el código de salida
-        write_events_csv(analyze_video(args.video, args.output_dir, args.output_dir.parent.name), args.output_dir / "eventos.csv")
+        if not args.video.is_file():
+            ap.error(f"no existe el vídeo {args.video}")
+        (args.output_dir / "eventos.csv").unlink(missing_ok=True)  # solo queda si ESTA ejecución termina bien
+        drop_stale(args.video, args.output_dir)
+        try:
+            events = analyze_video(args.video, args.output_dir, args.output_dir.parent.name, not args.sin_marcador)
+        finally:
+            if not args.sin_marcador:
+                unload_vlm()
+        write_events_csv(events, args.output_dir / "eventos.csv")
         sys.exit(0)
     for item in args.parts:
         m, p = item.split(":")

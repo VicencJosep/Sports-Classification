@@ -149,6 +149,18 @@ en el contenedor (copiar al proyecto).
 | ☐ | Dockerfile reproducible (T-DEED, PnLCalib, prtreid a SHA, parches de Soccer_Master, lock) | 1 d |
 | ☐ | Posponer PostgreSQL, Q&A (`orquestrator/` estaba vacío y se borró el 2026-11-09) y re-identificación | — |
 
+### 2.5 identidad, cámara y posiciones (rama prevista `exp/identidad-persistente`, sin crear)
+
+Plan en [`docs/identidad/plan.md`](identidad/plan.md) (decisiones pendientes en su §9). Sustituye el «posponer
+re-identificación» de §2.4 y responde a la disyuntiva de §7.44: primero identidad y H con 2 partidos de train, no los 48.
+
+| | Paso | Coste |
+|---|---|---|
+| ☐ | Volcado de lo que la GPU calcula y tira, tracker repetible en CPU, banco de identidad y arreglo de la fuga de H | ≈ 4-5 h de sesión de código, sin GPU |
+| ☐ | J0 y J1: humo y 10 min de TV; dice si el dorsal ancla | ≈ 3 h de GPU |
+| ☐ | J2: `game_10` y `game_21` a paso 1; después, identidad y cámara en CPU | 18-25 h de GPU |
+| ☐ | J3: val con la configuración congelada | 16-37 h de GPU |
+
 ## 3. Valoración de las ideas del 2026-10-20
 
 Texto completo (veredictos, diseño, comandos y tablas) en `docs/archivo/hoja_de_ruta_valoracion_ideas_2026-10-20.md`. Una
@@ -194,6 +206,7 @@ línea por idea:
 | `videoARM` | 0 por delante; vía agotada | Tag `archive/` y borrar |
 | `VLLM` | 1 commit único (events_omni, 55 % en clips sesgados, 22 GB) | No mergear; tag `archive/` y borrar |
 | `basketball` | 0 por delante. La carpeta `basketball/` salió de `main` el 2026-11-09 (ahora en `/media/dd3/ner-training/basketball_Sports-Classification`, con sus datasets y modelos) | Conservar la rama: es la copia versionada del código |
+| `exp/identidad-persistente` | Prevista, sin crear (2026-12-24); saldría de `exp/camara-amateur` | §2.5 |
 
 ## 6. Riesgos transversales
 
@@ -274,3 +287,5 @@ Una línea por sesión. La entrada completa, con cifras y ficheros, está en `do
 - **2026-12-22**: correlación entre la v1 de los esquemas de PAVE y la diapositiva 16:9 (`pave_esquema/correlacion_v1_diapositiva.{png,svg,pdf}`, `scripts/esquema_comparado/correlacion.py`): la v1 era correcta en estructura; 38 de sus afirmaciones verificadas contra la fuente (fallos de detalle y el 66,7 frente a 60,9 invalidado por la fuga); corregidos dos de esos fallos que seguían en `pave_valoracion.md`.
 - **2026-12-22 (mediodía)**: noche 1 de §7.45 leída y revisada (6 agentes, sin GPU). El zoom da ≈ +2-3 en La Roca sin coste en TV (probable, un solo partido); en los tiros manda la semilla; las pseudoetiquetas dan tiros a cambio de F1. **Fallo del cargador de fase 1** (`persistent_workers`: cada época repite los clips de la época 0) en todas las carreras. El usuario decide arreglarlo: `persistent_workers=False` en los tres entrenadores y máximo en `remuestrear_cache.py`. La noche 2 pasa a `cola_epoca.sh` (zoom arreglado s0/s1 + 25 fps); la cámara simulada, a otra noche.
 - **2026-12-23 (noche)**: `scripts/partidos_youtube.sh` descarga partidos de una lista y los analiza sin tracking ni backend (`scripts.acciones_audio --video`; `docs/uso/audio_eventos.md`). Probado con cachés; falta la primera ejecución real con los pesos de `SNB_tv3`.
+- **2026-12-23 (noche, 2)**: script revisado por 8 agentes y corregido (cachés de recortes viejos, parada, avisos de marcador, 60 fps); lanzado en flashback con los 5 primeros pares partido–resumen del piloto de highlights. Pendiente: alinear resúmenes y medir la suma de señales.
+- **2026-12-24**: plan de identidad persistente, cámara y posiciones fuera de plano (`docs/identidad/`) e informe del estado del arte (`docs/investigacion/reports/Estado del arte identidad persistente y posiciones.md`, 15 notas). Sin código ni GPU; nueve decisiones pendientes del usuario (plan §9).
