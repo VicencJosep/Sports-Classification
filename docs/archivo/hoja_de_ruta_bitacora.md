@@ -878,3 +878,37 @@
   código, fidelidad y cobertura se cortaron con la sesión, y las referencias al código y las cifras se comprobaron a mano.
   **No probado**: nada en GPU, con media precisión ni en un partido entero; la cobertura del dorsal en TV; el h5 de
   FOOTPASS (no está en `mint2`). **Pendiente**: las nueve decisiones del usuario (`docs/identidad/plan.md` §9) y la fase 0.
+- **2026-12-25 · Fase 0 de la identidad persistente (código, sin GPU).** Rama `exp/identidad-persistente` desde
+  `exp/camara-amateur`. **Hecho** (plan §3, puntos 0.1-0.8; uso en `docs/uso/identidad.md`):
+  - *0.1 Datos y entorno* (flashback, dos 5060 Ti libres): h5 tácticos, 51 etiquetas y vídeos en
+    `datasets/SoccerNet/pcbas-2026/`; `game_10` y `game_21` ya son 1920 × 1080 a 25 fps (no hizo falta el zip). La imagen
+    no trae `lap`, el contenedor fijo sí (0.5.13) y tiene `/dev/shm` de 32 GB: la cola corre con `docker exec` en el
+    contenedor fijo, no en uno temporal. Las salidas de §7.44 solo existen para val: no se ha reproducido su
+    `benchmark.json` (val no se abre); la línea base de desarrollo sale de J2.
+  - *0.5 Volcado*: `core/det_dump.py` (escritor por partes, lector por columnas, `replay`, `comparar_particiones`) y
+    enganches apagados por defecto en `core/tracking.py` (`query_idx`, `keep_raw`, `spatial_only`, `tap`, `sink`,
+    `start_frame`/`end_frame`); `embed_dump_candidates` en `core/classification.py`; `estimate_batch_raw`, `solve_raw`,
+    `ensure_calib_raw` y `solve_from_raw` en `core/homography.py`.
+  - *0.6-0.7*: `scripts/identidad/{volcar_partido,reproducir,puerta_g1,atajo_detector}.py` y `cola_gpu.sh` (J0-J3, con
+    comprobaciones de GPU, Ollama, disco y copias).
+  - *0.3 Fuga de H*: `propagate` anula y marca `untrusted`; `HomographySequence.load` y `origen_h` del banco de §7.44 la
+    separan. Las cachés ya escritas se corrigen al leerlas.
+  - *0.2 Verdad* (`h5_identidad.py`, solo `game_10` y `game_21`): semántica de la nota 15 confirmada (paso 1, ids
+    100-115/200-215, un dorsal y un lado por id, 22 filas por fotograma) con dos matices: **ningún id cambia de rol** y
+    **la interpolación es menor de lo supuesto** (sigue habiendo 46-529 huecos de caja < 50 fotogramas por mitad; solo el
+    1,6-1,9 % de las cajas en tramo exactamente lineal, 4-6 % con 0,5 px). **R** (rachas con caja por jugador y mitad,
+    ≥ 60 s) = mediana 68-142: los 122-153 fragmentos de §7.44 son del orden del suelo que pone la cámara (P0 ≈ 1).
+  - *0.4 Banco* (`banco.py`): pares en fotogramas pares, CCN en tres niveles, IDR-m, CIM, Frag≥1s, PI, reentradas,
+    ventanas y RP, posición por origen, CU2, con y sin cajas lineales e IC por bloques de 1 min. Faltan los oráculos, la
+    atribución y la auditoría.
+  - *0.8 Identidad v0* (`core/identity/`, CLI `enlazar.py`): voto de dorsal con rechazo (sigmoide, acuerdo de cabezas,
+    calidad, confirmación por vecina, crédito de una cifra), plantilla inducida, semillas con exclusión y veto físico,
+    porteros, árbitros, apariencia solo como apoyo, invariantes y `apply_identity`. Cambio de diseño: la cuota del voto
+    se mide sobre la masa real, sin el crédito parcial (si no, con 7 y 17 en la plantilla el 7 no tendría semillas).
+    Faltan los cortes de plano (`core/shots.py`), los de pureza (3a, 3b) y los anónimos.
+  **Probado**: 107 tests (78 de antes + 29 nuevos). Ensayo en CPU con los modelos reales (8 fotogramas de `game_10`):
+  la puerta G1 pasa en todo lo medible (dorsal y rol 217/217, token con argmax 100 %, ReID sin degenerados, repetición
+  idéntica, salida intacta, paso 2 simulado = real, calibración desde los picos = en línea, equipos = `teams.json`,
+  1,84 kB por fila). Atajo del detector en CPU (30 fotogramas): las 16 capas espaciales dan cajas, token y logits
+  idénticos bit a bit y 1,6 veces más rápido. **No probado**: nada en GPU ni en fp16, ningún tramo largo.
+  **Siguiente**: J0 (`cola_gpu.sh J0 1`, 30-45 min, con permiso del usuario).

@@ -272,8 +272,22 @@ class PRTReIdEmbedder:
     # ------------------------------------------------------------------ #
 
     def embed_batch(self, crops: Sequence[np.ndarray]) -> np.ndarray:
-        from prtreid.utils.tools import extract_test_embeddings
+        self._ensure_extractor()
+        # prtreid/torchreid entrenan en RGB; los crops de core/tracking.py son
+        # BGR (OpenCV). Sin verificar empíricamente contra el modelo real
+        # (paquete no instalado aquí) — si la similitud imágen-misma-persona
+        # sale mal en la verificación manual, es el primer sitio a revisar.
+        rgb_crops = [crop[:, :, ::-1] for crop in crops]
 
+        return self._embed(rgb_crops)[0]
+
+    def embed_batch_with_visibility(self, crops: Sequence[np.ndarray]) -> tuple[np.ndarray, np.ndarray]:
+        """Como ``embed_batch``, pero devuelve también la visibilidad que ``extract_test_embeddings`` calcula y
+        ``embed_batch`` tira: ``(N, D)`` y ``(N,)``. Lo usa el volcado de equipos (``embed_dump_candidates``)."""
+        self._ensure_extractor()
+        return self._embed([crop[:, :, ::-1] for crop in crops])
+
+    def _ensure_extractor(self) -> None:
         if self._feature_extractor is None:
             from prtreid.tools.feature_extractor import FeatureExtractor
 
@@ -287,17 +301,16 @@ class PRTReIdEmbedder:
                 verbose=False,
             )
 
-        # prtreid/torchreid entrenan en RGB; los crops de core/tracking.py son
-        # BGR (OpenCV). Sin verificar empíricamente contra el modelo real
-        # (paquete no instalado aquí) — si la similitud imágen-misma-persona
-        # sale mal en la verificación manual, es el primer sitio a revisar.
-        rgb_crops = [crop[:, :, ::-1] for crop in crops]
+    def _embed(self, rgb_crops) -> tuple[np.ndarray, np.ndarray]:
+        from prtreid.utils.tools import extract_test_embeddings
 
         reid_result = self._feature_extractor(rgb_crops, external_parts_masks=None)
-        embeddings, _visibility, _masks, _, _role_scores = extract_test_embeddings(
+        embeddings, visibility, _masks, _, _role_scores = extract_test_embeddings(
             reid_result, self.cfg.model.bpbreid.test_embeddings
         )
-        return embeddings.cpu().detach().numpy().astype(np.float32)
+        emb = embeddings.cpu().detach().numpy().astype(np.float32)
+        vis = visibility.cpu().detach().numpy().astype(np.float32).reshape(len(emb), -1)[:, 0]
+        return emb, vis
 
     # ------------------------------------------------------------------ #
 
@@ -557,6 +570,103 @@ def _clamp_bbox(
     x2 = max(0, min(int(round(x2)), frame_w))
     y2 = max(0, min(int(round(y2)), frame_h))
     return x1, y1, x2, y2
+
+
+def embed_dump_candidates(
+    source_video: Path | str,
+    dump_dir: Path | str,
+    embedder: Embedder,
+    batch_size: int = DEFAULT_BATCH_SIZE,
+    part_rows: int = 200_000,
+    code: str = "",
+) -> int:
+    """Embebe con el ``embedder`` de equipos **toda candidata** del volcado (``core/det_dump.py``, bit CANDIDATA),
+    sea cual sea su rol, y escribe ``team_*.npz`` en ``dump_dir`` con ``frame_idx``, ``query_idx``, el vector (float16)
+    y la visibilidad (NaN si el embedder no la da). ``assign_teams`` solo embebe las emitidas de rol ``player`` y
+    guarda la media por tracklet; con esto los equipos se reagrupan después de coser tracklets o de repetir el
+    tracker, sin volver a la GPU. Recorre el vídeo en secuencia (sin saltos) igual que ``assign_teams``.
+    Devuelve el nº de filas escritas."""
+    import json
+    import os
+
+    from core import det_dump
+
+    dump_dir = Path(dump_dir)
+    det = det_dump.load(dump_dir, "det", ["frame_idx", "query_idx", "xyxy", "flags"])
+    cand = (det["flags"] & det_dump.CANDIDATA).astype(bool)
+    fidx, qidx, boxes = det["frame_idx"][cand], det["query_idx"][cand], det["xyxy"][cand]
+    rows = det_dump.frame_slices(fidx)
+    with_vis = hasattr(embedder, "embed_batch_with_visibility")
+
+    out: dict[str, list[np.ndarray]] = {"frame_idx": [], "query_idx": [], "emb": [], "vis": []}
+    pending: list[np.ndarray] = []
+    pending_key: list[tuple[int, int]] = []
+    n_written = 0
+    part = 0
+
+    def _flush_batch() -> None:
+        if not pending:
+            return
+        if with_vis:
+            emb, vis = embedder.embed_batch_with_visibility(pending)
+        else:
+            emb = embedder.embed_batch(pending)
+            vis = np.full(len(pending), np.nan, dtype=np.float32)
+        emb = np.asarray(emb, dtype=np.float32).reshape(len(pending), -1)
+        out["frame_idx"].append(np.array([k[0] for k in pending_key], dtype=np.int32))
+        out["query_idx"].append(np.array([k[1] for k in pending_key], dtype=np.int16))
+        out["emb"].append(emb.astype(np.float16))
+        out["vis"].append(np.asarray(vis, dtype=np.float16).reshape(-1))
+        pending.clear(); pending_key.clear()
+
+    def _write_part(final: bool = False) -> None:
+        nonlocal part, n_written
+        n = sum(len(a) for a in out["frame_idx"])
+        if not n or (not final and n < part_rows):
+            return
+        arrays = {f"team.{k}": np.concatenate(v) for k, v in out.items()}
+        meta = {"esquema": det_dump.ESQUEMA, "code": code, "parte": part, "n": n,
+                "embedder": type(embedder).__name__}
+        arrays["meta"] = np.array(json.dumps(meta))
+        path = dump_dir / f"team_{part:05d}.npz"
+        tmp = path.with_name(path.name + ".tmp")
+        with open(tmp, "wb") as f:
+            np.savez(f, **arrays)
+        os.replace(tmp, path)
+        n_written += n; part += 1
+        for v in out.values():
+            v.clear()
+
+    cap = cv2.VideoCapture(str(source_video))
+    if not cap.isOpened():
+        raise RuntimeError(f"No se pudo abrir el vídeo: {source_video}")
+    last = max(rows) if rows else -1
+    try:
+        frame_idx = 0
+        while frame_idx <= last:
+            sl = rows.get(frame_idx)
+            if sl is None:
+                if not cap.grab():
+                    break
+                frame_idx += 1
+                continue
+            ok, frame = cap.read()
+            if not ok:
+                break
+            h, w = frame.shape[:2]
+            for i in range(sl.start, sl.stop):
+                x1, y1, x2, y2 = _clamp_bbox(boxes[i].astype(float).tolist(), w, h)
+                if x2 - x1 <= 0 or y2 - y1 <= 0:
+                    continue  # degenerada: no tiene fila en team
+                pending.append(frame[y1:y2, x1:x2]); pending_key.append((frame_idx, int(qidx[i])))
+                if len(pending) >= batch_size:
+                    _flush_batch(); _write_part()
+            frame_idx += 1
+        _flush_batch(); _write_part(final=True)
+    finally:
+        cap.release()
+    logger.info("Equipos del volcado: %d candidatas embebidas en %d partes", n_written, part)
+    return n_written
 
 
 def assign_teams(

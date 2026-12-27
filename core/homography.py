@@ -107,6 +107,7 @@ class CalibrationResult:
     homography: Optional[np.ndarray]
     num_keypoints: int
     reprojection_error: Optional[float]
+    extra: Optional[dict] = None    # con ``extras=True``: lo que hoy muere en ``_solve`` (cámara de PnLCalib)
 
     @property
     def ok(self) -> bool:
@@ -256,8 +257,54 @@ class FieldCalibrator:
         """Calibra un único frame BGR (resolución original)."""
         return self.estimate_batch([frame_bgr])[0]
 
+    def estimate_batch_raw(self, frames_bgr: list[np.ndarray]) -> tuple[np.ndarray, np.ndarray, list[CalibrationResult]]:
+        """Como ``estimate_batch``, pero devuelve además los picos ANTES del umbral: puntos ``(B, 57, 3)`` y líneas
+        ``(B, 23, 2, 3)`` en float16 (x, y en la rejilla de entrada de 960×540, enteros pares: exactos; y la confianza).
+        Con ellos ``solve_raw`` rehace la H en CPU con otros umbrales. Las H devueltas son las del camino de hoy, con
+        ``extras`` (cámara de PnLCalib)."""
+        if not frames_bgr:
+            return np.zeros((0, 57, 3), np.float16), np.zeros((0, 23, 2, 3), np.float16), []
+        h_orig, w_orig = frames_bgr[0].shape[:2]
+        tensor = self._preprocess(frames_bgr)
+        _, _, h_in, w_in = tensor.shape
+        autocast = torch.autocast("cuda", dtype=torch.float16) if self.half else nullcontext()
+        with torch.no_grad(), autocast:
+            heatmaps = self.model_kp(tensor)
+            heatmaps_l = self.model_line(tensor)
+        kp_coords = self._get_kp_from_heatmap(heatmaps[:, :-1, :, :].float())
+        line_coords = self._get_kp_from_heatmap_l(heatmaps_l[:, :-1, :, :].float())
+        kp_dicts = self._coords_to_dict(kp_coords, threshold=self.config.kp_threshold)
+        line_dicts = self._coords_to_dict(line_coords, threshold=self.config.line_threshold)
+        results = [self._solve(k, l, w_in, h_in, w_orig, h_orig, extras=True) for k, l in zip(kp_dicts, line_dicts)]
+        kp = kp_coords[:, :, 0, :].cpu().numpy().astype(np.float16)
+        lines = line_coords.cpu().numpy().astype(np.float16)
+        return kp, lines, results
+
+    def solve_raw(self, kp: np.ndarray, lines: np.ndarray, w_orig: int, h_orig: int,
+                  kp_threshold: Optional[float] = None, line_threshold: Optional[float] = None,
+                  extras: bool = False) -> CalibrationResult:
+        """H de un fotograma desde sus picos crudos (``estimate_batch_raw``), en CPU y con los umbrales que se pidan
+        (por defecto los de la config). Mismo ``coords_to_dict`` y mismo ``_solve`` que el camino de hoy."""
+        w_in, h_in = self.config.model_input_size
+        kp_t = torch.from_numpy(np.asarray(kp, dtype=np.float32).reshape(1, 57, 1, 3))
+        ln_t = torch.from_numpy(np.asarray(lines, dtype=np.float32).reshape(1, 23, 2, 3))
+        kd = self._coords_to_dict(kp_t, threshold=self.config.kp_threshold if kp_threshold is None else kp_threshold)[0]
+        ld = self._coords_to_dict(ln_t, threshold=self.config.line_threshold if line_threshold is None else line_threshold)[0]
+        return self._solve(kd, ld, w_in, h_in, w_orig, h_orig, extras=extras)
+
+    @classmethod
+    def solver_only(cls, cfg: Optional[config.HomographyConfig] = None) -> "FieldCalibrator":
+        """Calibrador sin redes (no carga pesos ni toca la GPU): solo para ``solve_raw`` desde un volcado."""
+        self = cls.__new__(cls)
+        self.config = cfg or config.HomographyConfig()
+        self.device = "cpu"
+        self.half = False
+        self._shift = _corner_origin_shift(self.config.pitch_length_m, self.config.pitch_width_m)
+        self._load_pnlcalib(self.config.pnlcalib_repo_path)
+        return self
+
     def _solve(self, kp_raw, lines_raw, w_in: int, h_in: int,
-               w_orig: int, h_orig: int) -> CalibrationResult:
+               w_orig: int, h_orig: int, extras: bool = False) -> CalibrationResult:
         kp_dict, lines_dict = self._complete_keypoints(
             kp_raw, lines_raw, w=w_in, h=h_in, normalize=True
         )
@@ -296,10 +343,17 @@ class FieldCalibrator:
 
         # PnLCalib devuelve coordenadas centradas; pasamos a origen-esquina.
         H_corner = self._shift @ np.asarray(H)
+        extra = None
+        if extras:
+            K, R, pos = (getattr(cam, a, None) for a in ("calibration", "rotation", "position"))
+            extra = {"focal": float(K[0, 0]) if K is not None else None,
+                     "R": np.asarray(R, dtype=float) if R is not None else None,
+                     "pos": np.asarray(pos, dtype=float).reshape(-1) if pos is not None else None}
         return CalibrationResult(
             homography=H_corner,
             num_keypoints=num_kp,
             reprojection_error=float(err) if err is not None else None,
+            extra=extra,
         )
 
     # -- proyección -------------------------------------------------------- #
@@ -345,6 +399,15 @@ class FieldCalibrator:
 #  Caché de homografías
 # --------------------------------------------------------------------------- #
 
+def _trusted_source(rec: dict) -> bool:
+    """Procedencia aceptable de una H. Sin clave ``source`` (caché plana ``.homography.jsonl``) es del modelo; en la
+    propagada, ``source`` nulo con H era una H del modelo NO fiable que se colaba como buena (la fuga de
+    docs/identidad/diseno.md §3.1) y ``"untrusted"`` es su marca nueva: las dos se descartan. Así las cachés ya
+    escritas se corrigen al leerlas, sin recalcular el flujo."""
+    src = rec.get("source", "model")
+    return src is not None and src != "untrusted"
+
+
 class HomographySequence:
     """Homografías de un vídeo, indexadas por frame.
 
@@ -386,7 +449,7 @@ class HomographySequence:
                 if not line:
                     continue
                 rec = json.loads(line)
-                if rec.get("homography") is None:
+                if rec.get("homography") is None or not _trusted_source(rec):
                     continue
                 frames.append(rec["frame_idx"])
                 matrices.append(np.asarray(rec["homography"], dtype=float))
@@ -475,6 +538,145 @@ def ensure_homography(video_path: Path, cfg: Optional[config.HomographyConfig] =
             "antes de fiarte de cualquier métrica en metros."
         )
     return homography_path
+
+
+CALIB_PARTE: int = 1500  # fotogramas calibrados por parte del volcado crudo
+
+
+def calib_frames_2_5(frame_idx: int) -> bool:
+    """Fotogramas que calibra el volcado: múltiplos de 2 o de 5 (60 %). El paso 5 de hoy no está contenido en el 2;
+    con la unión se reproduce la línea base y se simulan después los pasos 2, 4, 5, 6 y 10."""
+    return frame_idx % 2 == 0 or frame_idx % 5 == 0
+
+
+def ensure_calib_raw(video_path: Path, out_dir: Path, cfg: Optional[config.HomographyConfig] = None,
+                     device: Optional[str] = None, frame_filter=calib_frames_2_5,
+                     start_frame: int = 0, end_frame: Optional[int] = None, code: str = "") -> int:
+    """Pasada de GPU de la calibración que guarda los picos crudos (``estimate_batch_raw``) en
+    ``out_dir/calib_*.npz``: ``frame_idx``, ``kp`` (N, 57, 3), ``lines`` (N, 23, 2, 3) en float16 y lo que hoy se
+    tira (H de hoy en float64, nº de puntos, error, focal, rotación y posición de la cámara). Partes atómicas de
+    ``CALIB_PARTE`` fotogramas; si ya hay partes, se reanuda tras la última. ``solve_from_raw`` deriva después el
+    ``.homography.jsonl`` en CPU. Devuelve el nº de fotogramas calibrados en esta llamada."""
+    import os
+
+    cfg = cfg or config.HomographyConfig()
+    out_dir = Path(out_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    done = sorted(out_dir.glob("calib_*.npz"))
+    part = len(done)
+    if done:
+        with np.load(done[-1]) as z:
+            start_frame = max(start_frame, int(z["calib.frame_idx"][-1]) + 1)
+        logger.info("Calibración cruda: %d partes ya escritas, se reanuda en el fotograma %d", part, start_frame)
+    calibrator = FieldCalibrator(cfg, device=device)
+    cap = cv2.VideoCapture(str(video_path))
+    if not cap.isOpened():
+        raise RuntimeError(f"No se pudo abrir el vídeo: {video_path}")
+    meta_base = {"video": str(video_path), "kp_threshold": cfg.kp_threshold, "line_threshold": cfg.line_threshold,
+                 "model_input_size": list(cfg.model_input_size), "half": calibrator.half, "code": code,
+                 "use_ransac": cfg.use_ransac, "pnl_refine": cfg.pnl_refine,
+                 "max_reprojection_error_px": cfg.max_reprojection_error_px}
+    cols: dict[str, list] = {}
+    pend_f: list[np.ndarray] = []
+    pend_i: list[int] = []
+    n_total = 0
+    size = None
+
+    def _run_batch() -> None:
+        nonlocal size
+        if not pend_f:
+            return
+        size = pend_f[0].shape[:2]
+        kp, lines, res = calibrator.estimate_batch_raw(pend_f)
+        for idx, k, l, r in zip(pend_i, kp, lines, res):
+            ex = r.extra or {}
+            vals = {"frame_idx": np.int32(idx), "kp": k, "lines": l,
+                    "H": r.homography if r.ok else np.full((3, 3), np.nan),
+                    "n_kp": np.uint8(min(r.num_keypoints, 255)),
+                    "rep_err": np.float32(np.nan if r.reprojection_error is None else r.reprojection_error),
+                    "fh_focal": np.float32(np.nan if ex.get("focal") is None else ex["focal"]),
+                    "fh_R": np.full((3, 3), np.nan, np.float32) if ex.get("R") is None else ex["R"].astype(np.float32),
+                    "fh_pos": np.full(3, np.nan, np.float32) if ex.get("pos") is None else ex["pos"].astype(np.float32)}
+            for key, v in vals.items():
+                cols.setdefault(key, []).append(v)
+        pend_f.clear(); pend_i.clear()
+
+    def _write(final: bool = False) -> None:
+        nonlocal part
+        n = len(cols.get("frame_idx", []))
+        if not n or (not final and n < CALIB_PARTE):
+            return
+        arrays = {f"calib.{k}": np.stack(v) for k, v in cols.items()}
+        meta = dict(meta_base, parte=part, height=int(size[0]), width=int(size[1]), n=n)
+        arrays["meta"] = np.array(json.dumps(meta))
+        path = out_dir / f"calib_{part:05d}.npz"
+        tmp = path.with_name(path.name + ".tmp")
+        with open(tmp, "wb") as f:
+            np.savez(f, **arrays)
+        os.replace(tmp, path)
+        part += 1
+        cols.clear()
+
+    try:
+        frame_idx = 0
+        while end_frame is None or frame_idx < end_frame:
+            if frame_idx < start_frame or not frame_filter(frame_idx):
+                if not cap.grab():
+                    break
+                frame_idx += 1
+                continue
+            ok, frame = cap.read()
+            if not ok:
+                break
+            pend_f.append(frame); pend_i.append(frame_idx); n_total += 1
+            if len(pend_f) >= cfg.batch_size:
+                _run_batch(); _write()
+            frame_idx += 1
+        _run_batch(); _write(final=True)
+    finally:
+        cap.release()
+    logger.info("Calibración cruda: %d fotogramas en %s", n_total, out_dir)
+    return n_total
+
+
+def load_calib_raw(calib_dir: Path, columns: Optional[Iterable[str]] = None) -> tuple[dict[str, np.ndarray], dict]:
+    """Columnas del volcado crudo de calibración concatenadas, y el ``meta`` de la primera parte."""
+    paths = sorted(Path(calib_dir).glob("calib_*.npz"))
+    if not paths:
+        raise FileNotFoundError(f"no hay calib_*.npz en {calib_dir}")
+    out: dict[str, list[np.ndarray]] = {}
+    meta: dict = {}
+    for p in paths:
+        with np.load(p) as z:
+            meta = meta or json.loads(str(z["meta"]))
+            keys = [k[6:] for k in z.files if k.startswith("calib.")]
+            for k in (keys if columns is None else columns):
+                out.setdefault(k, []).append(z[f"calib.{k}"])
+    return {k: np.concatenate(v) for k, v in out.items()}, meta
+
+
+def solve_from_raw(calib_dir: Path, out_path: Path, cfg: Optional[config.HomographyConfig] = None,
+                   kp_threshold: Optional[float] = None, line_threshold: Optional[float] = None,
+                   frame_filter=None) -> Path:
+    """Deriva ``.homography.jsonl`` (mismo formato que ``ensure_homography``) desde los picos crudos, en CPU y con
+    los umbrales que se pidan. ``frame_filter`` simula otro paso de calibración (p. ej. ``lambda f: f % 5 == 0``)."""
+    cfg = cfg or config.HomographyConfig()
+    raw, meta = load_calib_raw(calib_dir, ["frame_idx", "kp", "lines"])
+    solver = FieldCalibrator.solver_only(cfg)
+    w, h = int(meta["width"]), int(meta["height"])
+    tmp = Path(out_path).with_name(Path(out_path).name + ".tmp")
+    n_ok = n = 0
+    with open(tmp, "w") as f:
+        for idx, kp, lines in zip(raw["frame_idx"], raw["kp"], raw["lines"]):
+            if frame_filter is not None and not frame_filter(int(idx)):
+                continue
+            r = solver.solve_raw(kp, lines, w, h, kp_threshold, line_threshold)
+            n += 1; n_ok += r.ok
+            f.write(json.dumps({"frame_idx": int(idx), "homography": r.homography.tolist() if r.ok else None,
+                                "num_keypoints": r.num_keypoints, "reprojection_error": r.reprojection_error}) + "\n")
+    tmp.rename(out_path)
+    logger.info("solve_from_raw: %d/%d fotogramas con H -> %s", n_ok, n, out_path)
+    return Path(out_path)
 
 
 # --------------------------------------------------------------------------- #

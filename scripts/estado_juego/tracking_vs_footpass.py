@@ -62,7 +62,9 @@ def leer_tracks(path: Path) -> dict[int, dict]:
 
 
 def origen_h(video: Path) -> dict[int, str]:
-    """frame_idx de la caché propagada → "model" | "propagated"; vacío si no hay caché."""
+    """frame_idx de la caché propagada → "model" | "propagated" | "untrusted"; vacío si no hay caché. "untrusted" es
+    la H del modelo no fiable que las cachés anteriores al arreglo de la fuga escribían con ``source`` nulo y que
+    antes se contaba como "model" (docs/identidad/diseno.md §3.1)."""
     p = video.with_suffix(".homography_prop.jsonl")
     if not p.exists():
         p = video.with_suffix(".homography.jsonl")
@@ -73,7 +75,8 @@ def origen_h(video: Path) -> dict[int, str]:
         for line in f:
             r = json.loads(line)
             if r.get("homography") is not None:
-                out[int(r["frame_idx"])] = r.get("source") or "model"
+                src = r.get("source", "model")
+                out[int(r["frame_idx"])] = "untrusted" if src is None else src
     return out
 
 

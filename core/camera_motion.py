@@ -171,6 +171,11 @@ def propagate(video: Path, homography_jsonl: Path, out_path: Path, max_gap_s: fl
                                    anchor_gap_s=round(abs(a - t) / fps, 2))
                         summary["propagated"] += 1
                         break
+                if rec["source"] is None and rec.get("homography") is not None:
+                    # H del modelo NO fiable y sin ancla a mano: antes se escribía con source nulo y se leía como
+                    # buena (la fuga, docs/identidad/diseno.md §3.1). Se anula y se marca.
+                    rec.update(homography=None, source="untrusted")
+                    summary["untrusted"] = summary.get("untrusted", 0) + 1
             f.write(json.dumps(rec) + "\n")
     tmp.rename(out_path)
     logger.info("Homografías: %d del modelo + %d propagadas de %d fotogramas (paso %d) -> %s", summary["model"],

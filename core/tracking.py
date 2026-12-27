@@ -243,10 +243,20 @@ def _with_role_data(
     detections: sv.Detections,
     roles: list[str],
     jerseys: list[Optional[int]],
+    query_idx: Optional[Sequence[int]] = None,
 ) -> sv.Detections:
-    """Adjunta role/jersey a Detections.data (arrays paralelos a las cajas)."""
+    """Adjunta role/jersey a Detections.data (arrays paralelos a las cajas).
+
+    ``query_idx`` es la consulta DETR de cada caja (−1 si el detector no la tiene: YOLO, balón, dobles de los tests).
+    Con ella el volcado (``core/det_dump.py``) une cada caja emitida con sus logits y su token. Va en todos los
+    detectores porque ``sv.Detections.merge`` exige las mismas claves en personas y balón.
+    """
     detections.data["role"] = np.asarray(roles, dtype=object)
     detections.data["jersey"] = np.asarray(jerseys, dtype=object)
+    if query_idx is None:
+        detections.data["query_idx"] = np.full(len(roles), -1, dtype=np.int16)
+    else:
+        detections.data["query_idx"] = np.asarray(query_idx, dtype=np.int16)
     return detections
 
 
@@ -350,6 +360,12 @@ class SoccerMasterDetector:
             propósito: el filtrado fino por clase (personas vs balón) lo hace
             PlayerTracker, y el balón necesita un umbral laxo.
         fp16: autocast float16 en GPU (más rápido; activado si hay CUDA).
+        keep_raw: deja en ``self.last_raw`` (una entrada por fotograma real del último lote) lo que el volcado de
+            ``core/det_dump.py`` guarda y hoy se tira: consulta, caja, logits crudos de rol y dorsal, token de 256 y
+            picos de las cabezas de campo. No cambia lo que devuelve ``detect``.
+        spatial_only: ejecuta solo las capas espaciales del backbone (las 16 primeras). La detección y las cabezas de
+            campo solo leen esas capas; las 8 temporales alimentan ``global_features``, que nadie usa. Atajo a
+            validar en GPU (puerta G1 de docs/identidad/volcado.md §4): apagado por defecto.
     """
 
     def __init__(
@@ -360,6 +376,8 @@ class SoccerMasterDetector:
         device: Optional[str] = None,
         score_threshold: float = 0.1,
         fp16: Optional[bool] = None,
+        keep_raw: bool = False,
+        spatial_only: bool = False,
     ) -> None:
         import torch
 
@@ -391,6 +409,11 @@ class SoccerMasterDetector:
             self.model = MultiTaskingModel(config=cfg)
             self.model.load_checkpoint(checkpoint_dir, logger=None, load_heads=True)
         self.model.eval().to(self.device)
+        self.keep_raw = keep_raw
+        self.last_raw: list[dict] = []
+        self.spatial_only = spatial_only
+        if spatial_only:
+            _use_spatial_layers_only(self.model)
 
         self._num_frames: int = int(cfg["NUM_FRAMES"])
         self._image_size: int = int(cfg.get("AUG_MAX_SIZE", 512))
@@ -453,7 +476,46 @@ class SoccerMasterDetector:
         target_sizes = torch.tensor([[orig_h, orig_w]] * (bs * t), device=self.device)
         results = self._postprocess(flat, target_sizes)
 
-        return [self._to_sv(results[i]) for i in range(n_real)]
+        dets = [self._to_sv(results[i]) for i in range(n_real)]
+        if self.keep_raw:
+            field = _decode_field_heads(outputs, n_real)
+            self.last_raw = [self._raw_frame(det, results[i], i, field) for i in range(n_real)]
+            for raw, d in zip(self.last_raw, dets):  # mismo orden y mismas filas que las cajas de _to_sv
+                raw["class_id"] = np.asarray(d.class_id, dtype=np.int8).reshape(-1)
+        return dets
+
+    def _raw_frame(self, det: dict, res: dict, i: int, field: Optional[dict]) -> dict:
+        """Lo que el volcado guarda del fotograma ``i`` del lote: una fila por consulta con score >= umbral, en el
+        mismo orden que las cajas de ``_to_sv``. Caja y confianza en float32 (exactas: nacen en float16/32), logits y
+        token en float16 (``det["outputs"]`` es el estado oculto de la última capa del decodificador, ``[1, T, Q, 256]``)."""
+        keep = res["scores"] >= self.score_threshold
+        q = res["topk_boxes"][keep]
+        raw: dict = {
+            "query_idx": q.cpu().numpy().astype(np.int16),
+            "xyxy": res["boxes"][keep].float().cpu().numpy(),
+            "conf": res["scores"][keep].float().cpu().numpy(),
+            # argmax hechos en línea (los que llegan a tracks.jsonl): la repetición los usa tal cual.
+            "role_id": res["roles"][keep].cpu().numpy().astype(np.int8) if "roles" in res else None,
+            "jn_id": res["jersey"][keep].cpu().numpy().astype(np.int8) if "jersey" in res else None,
+        }
+        weak = (res["scores"] >= WEAK_SCORE) & ~keep  # seguro barato: consultas de 0,05 a 0,1, solo caja y score
+        raw["weak_query_idx"] = res["topk_boxes"][weak].cpu().numpy().astype(np.int16)
+        raw["weak_xyxy"] = res["boxes"][weak].float().cpu().numpy()
+        raw["weak_conf"] = res["scores"][weak].float().cpu().numpy()
+        for name, key in _RAW_LOGIT_KEYS:
+            if key in det:
+                raw[name] = det[key][0, i][q].half().cpu().numpy()
+        if "outputs" in det:
+            raw["token"] = det["outputs"][0, i][q].half().cpu().numpy()
+        if field is not None:
+            raw["campo_pts"] = field["pts"][i]
+            raw["campo_lin"] = field["lin"][i]
+        return raw
+
+    def class_maps(self) -> dict:
+        """Mapas id -> nombre de rol y id -> dorsal (para el manifiesto del volcado)."""
+        return {"role": {int(k): v for k, v in self._role_id_to_name.items()},
+                "jersey": {int(k): v for k, v in self._jn_id_to_number.items()}}
 
     # ------------------------------------------------------------------ #
 
@@ -502,7 +564,63 @@ class SoccerMasterDetector:
                 dtype=int,
             ),
         )
-        return _with_role_data(dets, roles, jerseys)
+        query_idx = res["topk_boxes"][keep].cpu().numpy() if "topk_boxes" in res else None
+        return _with_role_data(dets, roles, jerseys, query_idx)
+
+
+WEAK_SCORE: float = 0.05  # por debajo, más de 100 consultas por fotograma y el tracker nunca las ve
+_RAW_LOGIT_KEYS: tuple[tuple[str, str], ...] = (
+    ("role_logits", "pred_roles"), ("jn_logits", "pred_jn_holistic"),
+    ("dh_logits", "pred_digit_head"), ("dt_logits", "pred_digit_tail"),
+)
+
+
+def _heatmap_peaks(heatmap, k: int, scale: int = 2) -> np.ndarray:
+    """``k`` máximos locales por canal de ``(N, C, H, W)`` -> ``(N, C, k, 3)`` float16 con x, y (píxeles del mapa por
+    ``scale``) y valor del pico. Mismo criterio que ``get_keypoints_from_heatmap_batch_maxpool`` de PnLCalib (vecindad
+    3×3, borde rellenado con 1), vectorizado y sin la conversión a listas."""
+    import torch
+
+    n, c, _, w = heatmap.shape
+    padded = torch.nn.functional.pad(heatmap, (1, 1, 1, 1), mode="constant", value=1.0)
+    pooled = torch.nn.functional.max_pool2d(padded, 3, stride=1, padding=0)
+    scores, idx = torch.topk((heatmap * (pooled == heatmap)).reshape(n, c, -1), k, sorted=True)
+    ys = torch.div(idx, w, rounding_mode="floor") * scale
+    xs = (idx % w) * scale
+    return torch.stack([xs.to(scores.dtype), ys.to(scores.dtype), scores], dim=-1).half().cpu().numpy()
+
+
+def _decode_field_heads(outputs: dict, n_real: int) -> Optional[dict]:
+    """Picos de las cabezas de campo de SoccerMaster (57 puntos y 23 líneas, como PnLCalib) sobre la rejilla de
+    512×512: ``pts`` ``(n_real, 57, 3)`` y ``lin`` ``(n_real, 23, 2, 3)``. Se ejecutan en el mismo forward que la
+    detección y hoy nadie las lee (nota 13 §2). None si el modelo no las trae."""
+    kp = outputs.get("KeypointsDetection", {}).get("pred_keypoints_heatmap")
+    ln = outputs.get("LinesDetection", {}).get("pred_lines_heatmap")
+    if kp is None or ln is None:
+        return None
+    # Por trozos de 8 fotogramas: el mapa de un clip entero son 0,2 GB en float16 y la decodificación hace 3 copias.
+    pts = np.concatenate([_heatmap_peaks(kp[0, a:min(a + 8, n_real), :-1], 1)[:, :, 0] for a in range(0, n_real, 8)])
+    lin = np.concatenate([_heatmap_peaks(ln[0, a:min(a + 8, n_real), :-1], 2) for a in range(0, n_real, 8)])
+    return {"pts": pts, "lin": lin}
+
+
+def _use_spatial_layers_only(model) -> None:
+    """Sustituye el ``forward`` del backbone de SoccerMaster (solo en esta instancia; el código de ``Soccer_Master/``
+    no se toca) por uno que se para en ``temporal_start_layer`` y devuelve ``global_features = None``."""
+    import types
+
+    vm = getattr(getattr(model, "backbone", None), "vision_model", None)
+    if vm is None or not hasattr(vm, "temporal_start_layer"):
+        raise RuntimeError("spatial_only: el modelo no tiene backbone.vision_model.temporal_start_layer")
+
+    def forward(self, images, temporal_attention_mask=None, text=None):
+        b, t = images.shape[:2]
+        x = self.vision_model_embedding(images.reshape(b * t, *images.shape[2:]))
+        for idx in range(self.temporal_start_layer):
+            x = self.encoder_blocks[idx](x, b, t)
+        return x.reshape(b, t, *x.shape[1:]), None
+
+    vm.forward = types.MethodType(forward, vm)
 
 
 class HybridDetector:
@@ -527,6 +645,11 @@ class HybridDetector:
     def chunk_size(self) -> int:
         """El lote lo dicta el detector de personas (el temporal, si lo hay)."""
         return self.person_detector.chunk_size
+
+    @property
+    def last_raw(self) -> list[dict]:
+        """Canal lateral del volcado: el del detector de personas (el de balón no lo tiene)."""
+        return getattr(self.person_detector, "last_raw", [])
 
     def detect(self, frames: Sequence[np.ndarray]) -> list[sv.Detections]:
         person_dets = self.person_detector.detect(frames)
@@ -628,10 +751,18 @@ class _EmbedderEncoder:
     firma ``encoder(img, dets_xywh) -> list[feat | None]`` que BoT-SORT de ultralytics
     espera de un modelo ReID externo."""
 
-    def __init__(self, embedder: "Embedder") -> None:
+    def __init__(self, embedder: "Embedder", keep: bool = False) -> None:
         self.embedder = embedder
+        self.keep = keep
+        self.calls: list[list[Optional[np.ndarray]]] = []  # con keep: lo devuelto en cada llamada del fotograma
 
     def __call__(self, img: np.ndarray, dets: np.ndarray) -> list[Optional[np.ndarray]]:
+        out = self._encode(img, dets)
+        if self.keep:
+            self.calls.append(out)
+        return out
+
+    def _encode(self, img: np.ndarray, dets: np.ndarray) -> list[Optional[np.ndarray]]:
         h, w = img.shape[:2]
         crops: list[np.ndarray] = []
         valid: list[bool] = []
@@ -716,6 +847,10 @@ class BotSortTracker:
         reid_lost_without_gate: para los tracks PERDIDOS no se exige la IoU de
             ``proximity_thresh``: un jugador que vuelve al plano lejos de donde salió
             puede recuperar su id solo por apariencia (siempre bajo ``appearance_thresh``).
+        tap: deja en ``self.last_tap``, tras cada ``update``, lo que el volcado necesita para repetir el tracker
+            sin vídeo ni GPU (``core/det_dump.py``): ``query_idx`` de las personas de entrada y de las candidatas (tras
+            la NMS), el rasgo ReID que el codificador devolvió para cada candidata, su ``tracker_id`` (−1 si no se
+            emite) y la afín de la GMC. No cambia la salida.
     """
 
     def __init__(
@@ -733,6 +868,7 @@ class BotSortTracker:
         appearance_thresh: float = 0.8,
         nms_iou: Optional[float] = None,
         reid_lost_without_gate: bool = False,
+        tap: bool = False,
     ) -> None:
         from ultralytics.trackers.bot_sort import BOTSORT  # import perezoso: ultralytics tarda en cargar
         from ultralytics.utils import IterableSimpleNamespace
@@ -751,12 +887,45 @@ class BotSortTracker:
             # "auto" ultralytics espera los rasgos internos de su propio YOLO y no codifica nada).
             self._impl.args.with_reid = True
             self._impl.args.model = "external"
-            self._impl.encoder = _EmbedderEncoder(embedder)
+            self._impl.encoder = _EmbedderEncoder(embedder, keep=tap)
         self.with_reid = embedder is not None
         self.gmc_method = gmc_method
         self.frame_rate = frame_rate
         self._track_buffer = track_buffer
         self._apply_frame_rate()
+        self.tap = tap
+        self.last_tap: Optional[dict] = None
+        if tap:
+            self._install_tap()
+
+    def _install_tap(self) -> None:
+        """Envuelve, solo en esta instancia, el reparto alto/bajo de ByteTrack y la GMC para saber qué rasgo
+        corresponde a cada candidata y qué afín se aplicó. El codificador se llama una vez por subconjunto NO vacío
+        (``init_track`` sale antes si no hay cajas), así que con las dos máscaras el orden de las llamadas basta."""
+        impl = self._impl
+        if not hasattr(impl, "_split_detections"):
+            raise RuntimeError("tap: esta versión de ultralytics no tiene BYTETracker._split_detections")
+        split = impl._split_detections
+
+        def split_tap(results):
+            out = split(results)
+            self._tap_masks = (np.asarray(out[2], dtype=bool), np.asarray(out[3], dtype=bool))
+            return out
+
+        impl._split_detections = split_tap
+        gmc = impl.gmc
+        apply = gmc.apply
+
+        def apply_tap(raw_frame, detections=None):
+            try:
+                warp = apply(raw_frame, detections)
+            except Exception:
+                self._tap_warp = np.eye(2, 3)  # lo que usa ultralytics si la GMC falla
+                raise
+            self._tap_warp = np.asarray(warp, dtype=np.float32)
+            return warp
+
+        gmc.apply = apply_tap
 
     def _apply_frame_rate(self) -> None:
         self._impl.max_frames_lost = max(1, int(round(self.frame_rate / 30.0 * self._track_buffer)))
@@ -765,22 +934,57 @@ class BotSortTracker:
         self._impl.reset()
         self._apply_frame_rate()
 
-    def update(self, persons: sv.Detections, frame: np.ndarray) -> sv.Detections:
+    def update(self, persons: sv.Detections, frame: np.ndarray, feats_key: Optional[str] = None) -> sv.Detections:
+        """``feats_key``: clave de ``persons.data`` con rasgos ya calculados (N, D), uno por persona; se entregan al
+        codificador en vez del fotograma (lo usa la repetición desde el volcado, ``core/det_dump.py``)."""
+        if self.tap:
+            pre_q = persons.data.get("query_idx", np.full(len(persons), -1, dtype=np.int16)).copy()
+            self._tap_masks = (np.zeros(0, dtype=bool), np.zeros(0, dtype=bool))
+            self._tap_warp = None
+            if self.with_reid:
+                self._impl.encoder.calls = []
         if self.nms_iou is not None and len(persons) > 1:
             persons = persons.with_nms(threshold=self.nms_iou, class_agnostic=True)
         if len(persons):
             boxes = _UlBoxes(persons.xyxy, persons.confidence, persons.class_id)
         else:
             boxes = _UlBoxes(np.zeros((0, 4)), np.zeros(0), np.zeros(0))
-        out = self._impl.update(boxes, frame)  # (N, 8): x1, y1, x2, y2, id, score, cls, idx
+        feats = None
+        if feats_key is not None and len(persons):
+            feats = np.asarray(persons.data[feats_key], dtype=np.float32)
+        out = self._impl.update(boxes, frame, feats=feats)  # (N, 8): x1, y1, x2, y2, id, score, cls, idx
         if out is None or len(out) == 0:
             empty = persons[np.zeros(0, dtype=int)] if len(persons) else persons
             empty.tracker_id = np.zeros(0, dtype=int)
+            if self.tap:
+                self._record_tap(pre_q, persons, np.zeros((0, 8)))
             return empty
         out = np.asarray(out).reshape(-1, 8)
         tracked = persons[out[:, 7].astype(int)]
         tracked.tracker_id = out[:, 4].astype(int)
+        if self.tap:
+            self._record_tap(pre_q, persons, out)
         return tracked
+
+    def _record_tap(self, pre_q: np.ndarray, cands: sv.Detections, out: np.ndarray) -> None:
+        n = len(cands)
+        tid = np.full(n, -1, dtype=np.int32)
+        if len(out):
+            tid[out[:, 7].astype(int)] = out[:, 4].astype(np.int32)
+        reid: list[Optional[np.ndarray]] = [None] * n
+        if self.with_reid and n:
+            calls = list(self._impl.encoder.calls)
+            for mask in self._tap_masks:
+                if mask.any() and calls:
+                    for i, f in zip(np.flatnonzero(mask), calls.pop(0)):
+                        reid[i] = f
+        self.last_tap = {
+            "pre_query_idx": pre_q,
+            "query_idx": cands.data.get("query_idx", np.full(n, -1, dtype=np.int16)).copy(),
+            "tracker_id": tid,
+            "reid": reid,
+            "warp": self._tap_warp,
+        }
 
 
 class PlayerTracker:
@@ -817,6 +1021,9 @@ class PlayerTracker:
         nms_iou / reid_lost_without_gate: (BoT-SORT) ver ``BotSortTracker``.
         embedder: extractor de apariencia ya construido (inyección; p. ej. un stub en tests).
         device: dispositivo del ReID (None = cuda si hay).
+        sink: sumidero del volcado (``core.det_dump.DumpWriter`` u otro con ``add_frame``). Con él, BoT-SORT se
+            construye con ``tap=True`` y ``process_batch`` le entrega, por fotograma, el canal lateral del detector
+            (``last_raw``), lo capturado en el tracker (``last_tap``), el fotograma y el resultado. None = como hoy.
     """
 
     def __init__(
@@ -843,6 +1050,7 @@ class PlayerTracker:
         reid_lost_without_gate: bool = True,
         embedder: Optional["Embedder"] = None,
         device: Optional[str] = None,
+        sink=None,
     ) -> None:
         if tracker not in ("botsort", "bytetrack"):
             raise ValueError(f"Tracker desconocido: {tracker!r} (usa 'botsort' o 'bytetrack')")
@@ -863,6 +1071,9 @@ class PlayerTracker:
         self._appearance_thresh = appearance_thresh
         self._nms_iou = nms_iou
         self._reid_lost_without_gate = reid_lost_without_gate
+        self.sink = sink
+        if sink is not None and tracker != "botsort":
+            raise ValueError("el volcado (sink) solo está implementado con BoT-SORT")
         self._embedder = embedder
         if tracker == "botsort" and embedder is None:
             self._embedder = self._build_embedder(reid, reid_weights_path, device)
@@ -874,8 +1085,9 @@ class PlayerTracker:
         self.tracker = self._build_tracker(frame_rate or 30)
 
     @classmethod
-    def from_config(cls, detector: Detector, cfg: "TrackingConfig", device: Optional[str] = None) -> "PlayerTracker":
-        """Construye el tracker con los hiperparámetros de ``config.TrackingConfig``."""
+    def from_config(cls, detector: Detector, cfg: "TrackingConfig", device: Optional[str] = None,
+                    sink=None) -> "PlayerTracker":
+        """Construye el tracker con los hiperparámetros de ``config.TrackingConfig`` (``sink``: ver la clase)."""
         return cls(
             detector,
             confidence=cfg.confidence,
@@ -898,6 +1110,7 @@ class PlayerTracker:
             nms_iou=cfg.nms_iou,
             reid_lost_without_gate=cfg.reid_lost_without_gate,
             device=device or cfg.device,
+            sink=sink,
         )
 
     @property
@@ -946,6 +1159,7 @@ class PlayerTracker:
             appearance_thresh=self._appearance_thresh,
             nms_iou=self._nms_iou,
             reid_lost_without_gate=self._reid_lost_without_gate,
+            tap=self.sink is not None,
         )
 
     # ------------------------------------------------------------------ #
@@ -964,11 +1178,16 @@ class PlayerTracker:
         a frame internamente para mantener IDs coherentes.
         """
         detections_per_frame = self.detector.detect(frames)
+        raw = getattr(self.detector, "last_raw", None) if self.sink is not None else None
         results: list[FrameTrackingResult] = []
-        for dets, frame, frame_idx, ts in zip(
+        for k, (dets, frame, frame_idx, ts) in enumerate(zip(
             detections_per_frame, frames, frame_indices, timestamps_s
-        ):
-            results.append(self._track_frame(dets, frame, frame_idx, ts))
+        )):
+            result = self._track_frame(dets, frame, frame_idx, ts)
+            if self.sink is not None:
+                # Único punto donde coinciden el índice dentro del lote, frame_idx y el estado del tracker.
+                self.sink.add_frame(frame_idx, ts, raw[k] if raw else None, self.tracker.last_tap, frame, result)
+            results.append(result)
         return results
 
     def _track_frame(
@@ -1020,6 +1239,8 @@ class PlayerTracker:
         source_path: str | Path,
         stride: int = 1,
         max_frames: Optional[int] = None,
+        start_frame: int = 0,
+        end_frame: Optional[int] = None,
     ) -> Generator[FrameTrackingResult, None, None]:
         """Recorre el vídeo y cede (yield) un FrameTrackingResult por frame.
 
@@ -1033,6 +1254,9 @@ class PlayerTracker:
         Args:
             stride: procesa 1 de cada N frames (los timestamps siguen siendo reales).
             max_frames: corte para pruebas rápidas.
+            start_frame / end_frame: tramo ``[start_frame, end_frame)`` en índices absolutos del vídeo. Hasta el
+                inicio se lee y se descarta (un salto con OpenCV puede caer en otro fotograma y desalinear sin avisar),
+                y el paso se cuenta desde el fotograma 0, así que los ``frame_idx`` son los de una pasada entera.
         """
         source = str(source_path)
         video_info = sv.VideoInfo.from_video_path(source)
@@ -1063,6 +1287,13 @@ class PlayerTracker:
             emitted = 0
             stop = False
             while not stop:
+                if end_frame is not None and frame_idx >= end_frame:
+                    break
+                if frame_idx < start_frame:
+                    if not cap.grab():
+                        break
+                    frame_idx += 1
+                    continue
                 ok, frame = cap.read()
                 if not ok:
                     break
@@ -1084,6 +1315,7 @@ class PlayerTracker:
                     buf_frames, buf_indices, [i / fps for i in buf_indices]
                 )
         finally:
+            self.last_frames_read = frame_idx  # fotogramas realmente decodificados (la cabecera puede mentir)
             cap.release()
 
     # ------------------------------------------------------------------ #
@@ -1149,8 +1381,12 @@ def build_detector(
     sm_repo_dir: Path | str = _DEFAULT_SM_DIR,
     ball_imgsz: int = DEFAULT_BALL_IMGSZ,
     ball_model_path: Path | str | None = None,
+    keep_raw: bool = False,
+    spatial_only: bool = False,
 ) -> Detector:
     """Construye el detector por nombre ("hybrid" | "soccermaster" | "yolo").
+
+    ``keep_raw`` y ``spatial_only`` se pasan a ``SoccerMasterDetector`` (volcado y atajo del backbone).
 
     "hybrid" (recomendado): personas (rol + dorsal) de SoccerMaster y balón de
     YOLO a ``ball_imgsz`` (resolución nativa del 720p por defecto), porque el
@@ -1170,11 +1406,12 @@ def build_detector(
                         yolo_model_path, ball_model_path)
             ball_detector = YoloDetector(model_path=yolo_model_path, device=device, imgsz=ball_imgsz)
         return HybridDetector(
-            person_detector=SoccerMasterDetector(repo_dir=sm_repo_dir, device=device),
+            person_detector=SoccerMasterDetector(repo_dir=sm_repo_dir, device=device, keep_raw=keep_raw,
+                                                 spatial_only=spatial_only),
             ball_detector=ball_detector,
         )
     if name == "soccermaster":
-        return SoccerMasterDetector(repo_dir=sm_repo_dir, device=device)
+        return SoccerMasterDetector(repo_dir=sm_repo_dir, device=device, keep_raw=keep_raw, spatial_only=spatial_only)
     if name == "yolo":
         return YoloDetector(model_path=yolo_model_path, device=device, imgsz=ball_imgsz)
     raise ValueError(
